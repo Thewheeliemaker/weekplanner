@@ -313,12 +313,10 @@ table.week-table { border-collapse: collapse; width: 100%; min-width: 620px; tab
 .task-title, .check-title { font-weight: 500; font-size: 0.98rem; }
 .check-title.is-done { text-decoration: line-through; color: var(--ink-faint); }
 /* Whole grocery row is the tap target */
-.grocery-row { width: 100%; align-items: center; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; padding: 14px 12px; -webkit-tap-highlight-color: transparent; transition: opacity .26s ease, transform .26s ease, background-color .15s; }
+.grocery-row { width: 100%; align-items: center; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; padding: 14px 12px; -webkit-tap-highlight-color: transparent; transition: background-color .15s; }
 .grocery-row:active { background: var(--surface-3); }
-.grocery-row .grocery-check { pointer-events: none; }
-.grocery-row.is-leaving { opacity: 0; transform: translateX(24px); }
-.grocery-row.is-leaving .check-title { text-decoration: line-through; color: var(--ink-faint); }
-@media (prefers-reduced-motion: reduce) { .grocery-row { transition: none; } }
+.grocery-row .grocery-check { pointer-events: none; transition: background-color .15s, border-color .15s; }
+.grocery-row .grocery-check svg { transition: opacity .15s; }
 .task-when { font-size: 0.82rem; color: var(--ink-soft); margin-top: 1px; }
 .task-note { font-size: 0.84rem; color: var(--ink-soft); margin-top: 3px; }
 .task-source { font-size: 0.74rem; color: var(--ink-soft); background: var(--surface); border-radius: 999px; padding: 1px 8px; display: inline-block; margin-top: 5px; }

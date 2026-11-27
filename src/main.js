@@ -1518,30 +1518,37 @@ function renderGroceries() {
   $('clearCheckedGroceries').hidden = !state.groceries.some(g => g.afgevinkt)
 }
 
-// Tap anywhere on a row: it ticks, fades out and is removed. Quick successive taps collect into one
-// undo snackbar ("3 items afgevinkt") whose Ongedaan maken brings them all back.
+// Tap anywhere on a row to tick it off (or tap a ticked one to untick). Ticked items stay on the
+// list, struck through at the bottom, until "Wis afgevinkte". Quick successive ticks collect into one
+// undo snackbar ("3 items afgevinkt") whose Ongedaan maken unticks them all.
 let groceryUndoBuf = []
+function setGroceriesTicked(ids, value) {
+  state.groceries = state.groceries.map(g => ids.includes(g.id) ? { ...g, afgevinkt: value } : g)
+  renderGroceries()
+}
 async function tickGrocery(btn) {
   const item = state.groceries.find(g => g.id === btn.dataset.id)
   if (!item || btn.disabled) return
+  const value = !item.afgevinkt
   btn.disabled = true
-  btn.classList.add('is-leaving')
-  btn.querySelector('.grocery-check').classList.add('is-checked')
-  await new Promise(r => setTimeout(r, 260))
-  state.groceries = state.groceries.filter(g => g.id !== item.id)
-  renderGroceries()
-  const { error } = await dbWrite('delete', 'boodschappen', { id: item.id })
-  if (error) { toast('Afvinken mislukt.'); loadGroceries(); return }
+  if (value) {
+    // show the tick in place for a moment before the row moves down to the ticked items
+    btn.querySelector('.grocery-check').classList.add('is-checked')
+    btn.querySelector('.check-title').classList.add('is-done')
+    await new Promise(r => setTimeout(r, 300))
+  }
+  setGroceriesTicked([item.id], value)
+  const { error } = await dbWrite('update', 'boodschappen', { id: item.id, data: { afgevinkt: value } })
+  if (error) { toast('Opslaan mislukt.'); loadGroceries(); return }
+  if (!value) return
   if (snackOwner !== 'groceries' || snackEl.hidden) groceryUndoBuf = []
-  groceryUndoBuf.push(groceryToRow(item))
-  const rows = groceryUndoBuf.slice()
-  undoSnack(rows.length === 1 ? item.naam + ' afgevinkt.' : rows.length + ' items afgevinkt.', async () => {
+  groceryUndoBuf.push(item.id)
+  const ids = groceryUndoBuf.slice()
+  undoSnack(ids.length === 1 ? item.naam + ' afgevinkt.' : ids.length + ' items afgevinkt.', async () => {
     groceryUndoBuf = []
-    state.groceries = state.groceries.concat(rows.map(r => ({ id: r.id, naam: r.naam, afgevinkt: false, createdAt: r.created_at })))
-    renderGroceries()
-    const { error: e2 } = await dbWrite('insert', 'boodschappen', { data: rows.map(r => ({ ...r, afgevinkt: false })), silent: true })
-    if (e2) toast('Herstellen mislukt.')
-    loadGroceries()
+    setGroceriesTicked(ids, false)
+    const { error: e2 } = await dbWrite('update_many', 'boodschappen', { ids, data: { afgevinkt: false } })
+    if (e2) { toast('Herstellen mislukt.'); loadGroceries() }
   }, 'groceries')
 }
 
