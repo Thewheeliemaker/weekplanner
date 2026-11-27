@@ -76,8 +76,9 @@ function focusSoon(id) {
 // ── snackbar (delete with undo) ──
 const snackEl = $('snackbar'), snackMsgEl = $('snackbar-msg'), snackUndoBtn = $('snackbar-undo')
 let snackTimer = null
-function undoSnack(msg, onUndo) {
-  clearTimeout(snackTimer); snackMsgEl.textContent = msg; snackEl.hidden = false
+let snackOwner = null
+function undoSnack(msg, onUndo, owner = null) {
+  clearTimeout(snackTimer); snackMsgEl.textContent = msg; snackEl.hidden = false; snackOwner = owner
   let handled = false
   const close = () => { snackEl.hidden = true; snackUndoBtn.onclick = null }
   snackUndoBtn.onclick = () => { if (handled) return; handled = true; close(); onUndo() }
@@ -1511,17 +1512,37 @@ function renderGroceries() {
     return (a.createdAt || '').localeCompare(b.createdAt || '')
   })
   ul.innerHTML = sorted.map(g =>
-    `<li class="check-row"><button class="grocery-check${g.afgevinkt ? ' is-checked' : ''}" data-id="${esc(g.id)}" aria-label="Afvinken"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"></path></svg></button><div class="check-body"><span class="check-title${g.afgevinkt ? ' is-done' : ''}">${esc(g.naam)}</span></div><button class="icon-btn g-del" data-id="${esc(g.id)}" aria-label="Verwijderen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m-8 0 1 12a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1l1-12"></path></svg></button></li>`
+    `<li><button type="button" class="check-row grocery-row" data-id="${esc(g.id)}" aria-label="${esc(g.naam)} afvinken"><span class="grocery-check${g.afgevinkt ? ' is-checked' : ''}" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"></path></svg></span><span class="check-body"><span class="check-title${g.afgevinkt ? ' is-done' : ''}">${esc(g.naam)}</span></span></button></li>`
   ).join('')
-  ul.querySelectorAll('.grocery-check').forEach(btn => btn.addEventListener('click', async () => {
-    const item = state.groceries.find(g => g.id === btn.dataset.id)
-    await dbWrite('update', 'boodschappen', { id: btn.dataset.id, data: { afgevinkt: !(item && item.afgevinkt) } })
+  ul.querySelectorAll('.grocery-row').forEach(btn => btn.addEventListener('click', () => tickGrocery(btn)))
+  $('clearCheckedGroceries').hidden = !state.groceries.some(g => g.afgevinkt)
+}
+
+// Tap anywhere on a row: it ticks, fades out and is removed. Quick successive taps collect into one
+// undo snackbar ("3 items afgevinkt") whose Ongedaan maken brings them all back.
+let groceryUndoBuf = []
+async function tickGrocery(btn) {
+  const item = state.groceries.find(g => g.id === btn.dataset.id)
+  if (!item || btn.disabled) return
+  btn.disabled = true
+  btn.classList.add('is-leaving')
+  btn.querySelector('.grocery-check').classList.add('is-checked')
+  await new Promise(r => setTimeout(r, 260))
+  state.groceries = state.groceries.filter(g => g.id !== item.id)
+  renderGroceries()
+  const { error } = await dbWrite('delete', 'boodschappen', { id: item.id })
+  if (error) { toast('Afvinken mislukt.'); loadGroceries(); return }
+  if (snackOwner !== 'groceries' || snackEl.hidden) groceryUndoBuf = []
+  groceryUndoBuf.push(groceryToRow(item))
+  const rows = groceryUndoBuf.slice()
+  undoSnack(rows.length === 1 ? item.naam + ' afgevinkt.' : rows.length + ' items afgevinkt.', async () => {
+    groceryUndoBuf = []
+    state.groceries = state.groceries.concat(rows.map(r => ({ id: r.id, naam: r.naam, afgevinkt: false, createdAt: r.created_at })))
+    renderGroceries()
+    const { error: e2 } = await dbWrite('insert', 'boodschappen', { data: rows.map(r => ({ ...r, afgevinkt: false })), silent: true })
+    if (e2) toast('Herstellen mislukt.')
     loadGroceries()
-  }))
-  ul.querySelectorAll('.g-del').forEach(btn => btn.addEventListener('click', async () => {
-    const item = state.groceries.find(g => g.id === btn.dataset.id)
-    if (item) { await deleteOneWithUndo('boodschappen', item.id, groceryToRow(item), 'boodschap'); loadGroceries() }
-  }))
+  }, 'groceries')
 }
 
 // ── favorites ──
