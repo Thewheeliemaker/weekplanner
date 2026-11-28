@@ -98,9 +98,10 @@ export default async function handler(req, res) {
     if (result.error) return res.status(400).json({ error: result.error.message })
 
     if (action === 'insert' && table === 'entries' && result.data && !silent) {
-      const entries = Array.isArray(result.data) ? result.data : [result.data]
+      // Dinner (category 'eten') never triggers a "new item" push
+      const entries = (Array.isArray(result.data) ? result.data : [result.data]).filter(e => e.category !== 'eten')
       // One push per subscriber; bulk inserts (roster scan) become a single summary
-      try { await sendPushNotifications(supabase, entries, currentUser) } catch {}
+      if (entries.length) try { await sendPushNotifications(supabase, entries, currentUser) } catch {}
     }
 
     res.status(200).json({ ok: true, data: result.data })
