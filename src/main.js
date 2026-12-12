@@ -1312,7 +1312,19 @@ $('itemForm').addEventListener('submit', async (ev) => {
   }
   let error, saved
   const wasEdit = !!state.editId
-  if (wasEdit) {
+  const old = wasEdit ? state.entries.find(x => x.id === state.editId) : null
+  // Moved to another day: save it as a new entry (so the family gets the "new item" push) and remove the old one.
+  // It counts as new for the physical board too; old skip dates belonged to the old day.
+  let oldNotRemoved = false
+  const dayChanged = old && ((old.date || null) !== row.date || (old.weekday || null) !== row.weekday)
+  if (dayChanged) {
+    const newRow = { ...entryToRow(old), ...row, skip_dates: [], op_fysiek_bord: false }
+    ;({ data: saved, error } = await dbWrite('insert', 'entries', { data: newRow }))
+    if (!error) {
+      const { error: delErr } = await dbWrite('delete', 'entries', { id: old.id })
+      if (delErr) oldNotRemoved = true
+    }
+  } else if (wasEdit) {
     ({ data: saved, error } = await dbWrite('update', 'entries', { id: state.editId, data: row }))
   } else {
     row.source = 'handmatig'; row.op_fysiek_bord = false
@@ -1322,7 +1334,8 @@ $('itemForm').addEventListener('submit', async (ev) => {
   if (error) { toast(wasEdit ? 'Opslaan mislukt.' : 'Toevoegen mislukt.'); return }
   const savedId = (saved && saved[0] && saved[0].id) || state.editId
   const whenTxt = row.type === 'wekelijks' ? 'elke ' + row.weekday : fmtDateFull(row.date)
-  toast((wasEdit ? 'Opgeslagen' : 'Toegevoegd') + ' · ' + whenTxt)
+  toast(oldNotRemoved ? 'Verplaatst, maar de oude versie staat er nog — verwijder die even.'
+    : (dayChanged ? 'Verplaatst' : wasEdit ? 'Opgeslagen' : 'Toegevoegd') + ' · ' + whenTxt)
   state.editId = null; itemPanel.hidden = true
   revealSaved(savedId, row.type === 'wekelijks' ? null : row.date)
 })
