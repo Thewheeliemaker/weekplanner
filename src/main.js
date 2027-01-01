@@ -1,7 +1,8 @@
 import './style.css'
 import { supabase } from './supabase.js'
 import { dutchHolidays } from './holidays.js'
-import { AISLES, AISLE_IDS, MAX_AMOUNT, recogniseAisle, parseItem, formatItem, itemKey, splitInput, suggest } from './groceries.js'
+import { AISLES, AISLE_IDS, MAX_AMOUNT, recogniseAisle, parseItem, formatItem, itemKey, splitInput, completeProduct } from './groceries.js'
+import { aisleIcon } from './aisleIcons.js'
 
 const FAMILY = ['Siem', 'Mare', 'Merel', 'Rick']
 const COLUMNS = FAMILY.concat(['Algemeen'])
@@ -1388,9 +1389,9 @@ async function addGroceries(items) {
 async function submitGroceryInput(input, text = input.value) {
   const items = splitInput(text).map(parseItem)
   if (items.length === 0) return false
-  input.value = ''; renderSuggestions()
+  input.value = ''; renderCompletion()
   const ok = await addGroceries(items)
-  if (!ok && !input.value) { input.value = text; renderSuggestions() }
+  if (!ok && !input.value) { input.value = text; renderCompletion() }
   return ok
 }
 // A pasted list (one product per line) becomes comma separated, otherwise the lines would stick together
@@ -1403,23 +1404,39 @@ async function submitGroceryInput(input, text = input.value) {
   el.dispatchEvent(new Event('input'))
 }))
 
-// Suggestions above the field, for the product being typed (the part after the last comma)
-function renderSuggestions() {
-  const input = $('g-input'), box = $('grocerySuggest')
-  const last = input.value.split(/[,;]/).pop()
-  const { name, amount } = parseItem(last)
+// Inline completion: the rest of the product appears in grey behind what you type (the part after the
+// last comma). Enter takes it over, the + button adds exactly what was typed.
+let completion = null // { full, typed }
+function renderCompletion(ev) {
+  const input = $('g-input'), ghost = $('groceryGhost')
+  completion = null; ghost.textContent = ''
+  if (ev?.inputType?.startsWith('delete')) return // backspace = "not that one"
+  const { name } = parseItem(input.value.split(/[,;]/).pop())
+  if (!name || !input.value.endsWith(name) || input.selectionStart !== input.value.length) return
   const onList = state.groceries.filter(g => !g.afgevinkt).map(g => itemKey(g.naam))
-  const names = suggest(name, groceryMeta.archive.map(x => x.naam), onList)
-  box.hidden = names.length === 0
-  box.innerHTML = names.map(n => `<button type="button" data-name="${esc(n)}">${esc(n)}</button>`).join('')
-  box.scrollLeft = 0
-  box.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
-    const before = input.value.slice(0, input.value.length - last.length)
-    submitGroceryInput(input, before + formatItem({ name: b.dataset.name, amount }))
-  }))
+  const full = completeProduct(name, groceryMeta.archive.map(x => x.naam), onList)
+  if (!full) return
+  const typed = document.createElement('span'); typed.textContent = input.value
+  ghost.append(typed, full.slice(name.length))
+  // No room to show it: then Enter must not add something you cannot see
+  if (ghost.scrollWidth > ghost.clientWidth) { ghost.textContent = ''; return }
+  completion = { full, typed: name }
 }
-$('g-input').addEventListener('input', renderSuggestions)
-// Tapping a suggestion or + must not take the focus (and the keyboard) away from the field
+function completedText() {
+  const v = $('g-input').value
+  return completion ? v.slice(0, v.length - completion.typed.length) + completion.full : v
+}
+$('g-input').addEventListener('input', renderCompletion)
+$('g-input').addEventListener('blur', () => { completion = null; $('groceryGhost').textContent = '' })
+$('g-input').addEventListener('focus', () => renderCompletion())
+$('g-input').addEventListener('keydown', ev => {
+  if (ev.isComposing) return
+  const atEnd = ev.target.selectionStart === ev.target.value.length
+  if (!atEnd) { completion = null; $('groceryGhost').textContent = '' }
+  if (ev.key === 'Enter') { ev.preventDefault(); submitGroceryInput(ev.target, completedText()) }
+  else if (ev.key === 'ArrowRight' && completion) { ev.preventDefault(); ev.target.value = completedText(); renderCompletion() }
+})
+// Tapping + must not take the focus (and the keyboard) away from the field
 $('groceryForm').addEventListener('mousedown', ev => { if (ev.target.closest('button')) ev.preventDefault() })
 
 $('btnNewGrocery').addEventListener('click', () => { const was = groceryPanel.hidden; hideAllPanels(); groceryPanel.hidden = !was; if (!groceryPanel.hidden) focusSoon('gq-input') })
@@ -1586,14 +1603,14 @@ async function addScannedShifts(entries, who) {
   loadEntries()
 }
 
-// Ticked items go to their own group at the bottom; the rest is grouped per aisle, in shop order
+// Ticked items go to their own group at the bottom; the rest is grouped per aisle (icon per row), in shop order
 function groceryAisle(naam) {
   const own = groceryMeta.aisles[itemKey(naam)]
   return AISLE_IDS.includes(own) ? own : recogniseAisle(parseItem(naam).name)
 }
 function groceryRowHtml(g) {
-  const { name, amount } = parseItem(g.naam)
-  return `<li class="grocery-item"><button type="button" class="check-row grocery-row" data-id="${esc(g.id)}" aria-label="${esc(g.naam)} afvinken"><span class="grocery-check${g.afgevinkt ? ' is-checked' : ''}" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"></path></svg></span><span class="check-body"><span class="check-title${g.afgevinkt ? ' is-done' : ''}">${esc(name)}</span></span></button><button type="button" class="grocery-amount${amount === 1 ? ' is-one' : ''}" data-id="${esc(g.id)}" aria-label="Aantal en afdeling van ${esc(name)}, nu ${amount}">${amount}×</button></li>`
+  const { name, amount } = parseItem(g.naam), aisle = AISLES.find(a => a.id === groceryAisle(g.naam))
+  return `<li class="grocery-item${g.afgevinkt ? ' is-ticked' : ''}"><button type="button" class="check-row grocery-row" data-id="${esc(g.id)}" aria-label="${esc(g.naam)} afvinken (${esc(aisle.label)})"><span class="grocery-check${g.afgevinkt ? ' is-checked' : ''}" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"></path></svg></span>${aisleIcon(aisle.id)}<span class="check-body"><span class="check-title${g.afgevinkt ? ' is-done' : ''}">${esc(name)}</span></span></button><button type="button" class="grocery-amount${amount === 1 ? ' is-one' : ''}" data-id="${esc(g.id)}" aria-label="Aantal en afdeling van ${esc(name)}, nu ${amount}">${amount}×</button></li>`
 }
 function renderGroceries() {
   const box = $('groceryList'), empty = $('groceryEmpty')
@@ -1601,9 +1618,9 @@ function renderGroceries() {
   if (state.groceries.length === 0) { box.innerHTML = ''; empty.hidden = false; return }
   empty.hidden = true
   const sorted = state.groceries.slice().sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || '') || a.naam.localeCompare(b.naam))
-  const groups = AISLES.map(a => ({ label: a.label, items: sorted.filter(g => !g.afgevinkt && groceryAisle(g.naam) === a.id) }))
-  groups.push({ label: 'Afgevinkt', items: sorted.filter(g => g.afgevinkt) })
-  box.innerHTML = groups.filter(x => x.items.length).map(x => `<h3 class="aisle-head">${esc(x.label)}</h3><ul class="check-list">${x.items.map(groceryRowHtml).join('')}</ul>`).join('')
+  const groups = AISLES.map(a => sorted.filter(g => !g.afgevinkt && groceryAisle(g.naam) === a.id))
+  groups.push(sorted.filter(g => g.afgevinkt))
+  box.innerHTML = groups.filter(x => x.length).map(x => `<ul class="check-list">${x.map(groceryRowHtml).join('')}</ul>`).join('')
   box.querySelectorAll('.grocery-row').forEach(btn => btn.addEventListener('click', () => tickGrocery(btn)))
   box.querySelectorAll('.grocery-amount').forEach(btn => btn.addEventListener('click', () => openGroceryItem(btn.dataset.id)))
 }
@@ -1625,7 +1642,7 @@ function renderGroceryItem() {
   $('gi-minus').disabled = openItem.amount <= 1
   $('gi-plus').disabled = openItem.amount >= MAX_AMOUNT
   const current = groceryAisle(openItem.name)
-  $('gi-aisles').innerHTML = AISLES.map(a => `<button type="button" data-aisle="${a.id}" class="${a.id === current ? 'is-on' : ''}" aria-pressed="${a.id === current}">${esc(a.label)}</button>`).join('')
+  $('gi-aisles').innerHTML = AISLES.map(a => `<button type="button" data-aisle="${a.id}" class="${a.id === current ? 'is-on' : ''}" aria-pressed="${a.id === current}">${aisleIcon(a.id)}${esc(a.label)}</button>`).join('')
 }
 function stepAmount(d) {
   const item = openItem

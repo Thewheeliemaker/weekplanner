@@ -35,6 +35,7 @@ src/
   style.css           — alle styling met CSS custom properties
   supabase.js         — Supabase client init
   groceries.js        — boodschappen: afdelingen, herkenning, aantallen, suggesties (zonder DOM)
+  aisleIcons.js       — iconen per afdeling (SVG)
   holidays.js         — Nederlandse feestdagen berekenen (gedeeld met api/)
 api/
   auth.js             — wachtwoordcheck + limiet op inlogpogingen, geeft het agenda-token terug
@@ -76,10 +77,10 @@ vercel.json           — Vercel cron-configuratie (vangnet voor de digest)
    - filterknoppen per persoon; de kop, de weekbalk en de namenbalk blijven staan tijdens het scrollen;
    - vegen links/rechts wisselt van week. Er is géén vegen-om-te-verwijderen: dat botste met het bladeren;
    - op desktop een tabel (kolommen = personen) met vaste kolomkoppen; desktop start op Week.
-3. **Lijst**: boodschappen met afvinken. Het invoerveld met een vierkante +-knop staat vast onderaan (op mobiel net boven de tabbalk; de zwevende +-knop is hier verborgen). **Archief** toont gewiste boodschappen per wismoment, nieuwste eerst; tikken zet iets terug op de lijst.
-   - **Afdelingen:** kopjes in winkelvolgorde (Groente & fruit, Brood & bakkerij, … Overig), automatisch herkend met een woordenlijst in `src/groceries.js`. Afgevinkt staat onderaan. Zelf een andere afdeling kiezen wordt per product onthouden voor het hele gezin.
+3. **Lijst**: boodschappen met afvinken. Het invoerveld met een vierkante +-knop staat vast onderaan (op mobiel net boven de tabbalk; de zwevende +-knop is hier verborgen). **Archief** (het klokje) toont gewiste boodschappen per wismoment, nieuwste eerst; tikken zet iets terug op de lijst.
+   - **Afdelingen:** geen kopjes maar een eigen getekend icoon per rij (`src/aisleIcons.js`), in winkelvolgorde met wat extra ruimte tussen de afdelingen. Automatisch herkend met een woordenlijst in `src/groceries.js`. Afgevinkt staat onderaan. Zelf een andere afdeling kiezen wordt per product onthouden voor het hele gezin.
    - **Aantal:** tik op "1×" rechts in een rij voor aantal en afdeling. Typen kan ook: "2x melk" of "melk 2x". Het aantal zit in `naam` ("Melk 2×"); er is geen aparte kolom.
-   - **Toevoegen:** meerdere tegelijk met komma's (of een geplakte lijst), suggesties tijdens het typen (eerst uit het archief, dan veelgekochte producten) en geen dubbele: staat iets al op de lijst, dan komt er een melding of wordt het aantal aangepast.
+   - **Toevoegen:** meerdere tegelijk met komma's (of een geplakte lijst), één suggestie in grijs in het veld zelf (eerst uit het archief, dan gangbare producten; Enter neemt hem over, de + voegt precies toe wat er getypt is, backspace haalt hem weg) en geen dubbele: staat iets al op de lijst, dan komt er een melding of wordt het aantal aangepast.
 4. **Bord**:
    - **Fysiek bord:** items die digitaal zijn toegevoegd maar nog niet op het fysieke bord staan. Vinkje = "overgezet". Hier zit ook Rooster scannen.
    - **Mijn werkagenda** (alleen als de persoon dit aanzet): zie "Werkagenda-lijst" hieronder.

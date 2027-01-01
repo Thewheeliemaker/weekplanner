@@ -1,7 +1,7 @@
 // Shopping list logic without any DOM: aisles, recognising products, amounts and suggestions.
 
-// Aisles in the order you walk through the shop. `words` are product names (also offered as
-// suggestions while typing); `hidden` words only help to recognise the aisle.
+// Aisles in the order you walk through the shop. `words` are product names (also used to
+// complete what you type); `hidden` words only help to recognise the aisle.
 // `weight` decides when two words in one name match equally well ("yoghurt aardbei" = dairy).
 export const AISLES = [
   { id: 'groente', label: 'Groente & fruit', weight: 1,
@@ -52,7 +52,6 @@ const split = s => s.split(',').filter(Boolean)
 const KEYWORDS = AISLES.flatMap(a => split(a.words + ',' + a.hidden).map(w => ({ word: norm(w), aisle: a.id, weight: a.weight })))
 const EXACT = new Map()
 KEYWORDS.forEach(k => { if (!EXACT.has(k.word)) EXACT.set(k.word, k) })
-export const COMMON_PRODUCTS = [...new Set(AISLES.flatMap(a => split(a.words)))]
 
 // Which aisle does this product belong to? A whole word beats the end of a compound
 // ("speltbrood" -> brood), which beats the start of one ("kaasplankje" -> kaas).
@@ -98,22 +97,21 @@ export function splitInput(text) {
     .map(s => s.replace(/\u0001/g, ',').trim()).filter(Boolean)
 }
 
-// What the family bought before comes first (most often first), then common products.
-export function suggest(typed, history, exclude, max = 6) {
+// Inline completion: the product that finishes what is being typed, or null. What the family buys most
+// often comes first, then everyday products, then the rest (short names first: "Kaas" before "Karbonade").
+const STAPLES = ['Melk', 'Brood', 'Kaas', 'Eieren', 'Boter', 'Tomaten', 'Bananen', 'Appels', 'Aardappelen', 'Yoghurt', 'Kipfilet', 'Gehakt', 'Pasta', 'Rijst', 'Wc-papier', 'Koffie', 'Komkommer', 'Paprika', 'Uien', 'Chips', 'Water']
+const COMMON = STAPLES.concat(AISLES.flatMap(a => split(a.words)).sort((a, b) => a.length - b.length).map(w => w.charAt(0).toUpperCase() + w.slice(1)))
+export function completeProduct(typed, history, exclude) {
   const q = norm(typed)
-  if (!q) return []
+  // (accents that change the length would put the grey text in the wrong place)
+  if (q.length < 2 || q.length !== typed.length) return null
   const counts = new Map()
   history.forEach(h => {
     const { name } = parseItem(h), key = norm(name)
     const c = counts.get(key) || { name, n: 0 }; c.n++; counts.set(key, c)
   })
-  const fromHistory = [...counts.entries()].sort((a, b) => b[1].n - a[1].n).map(([key, c]) => ({ key, name: c.name }))
-  const common = COMMON_PRODUCTS.map(w => ({ key: norm(w), name: w.charAt(0).toUpperCase() + w.slice(1) }))
-    .sort((a, b) => a.name.length - b.name.length) // short names are the basics: "Kaas" before "Karbonade"
-  const seen = new Set(exclude), out = []
-  const starts = x => x.key.startsWith(q), wordStarts = x => !starts(x) && x.key.includes(' ' + q)
-  for (const list of [fromHistory.filter(starts), common.filter(starts), fromHistory.filter(wordStarts), common.filter(wordStarts)]) {
-    for (const x of list) { if (out.length >= max) return out; if (!seen.has(x.key)) { seen.add(x.key); out.push(x.name) } }
-  }
-  return out
+  // A complete product ("kip") is never turned into another one ("Kipfilet")
+  if (EXACT.has(q) || counts.has(q)) return null
+  const own = [...counts.values()].sort((a, b) => b.n - a.n).map(c => c.name)
+  return own.concat(COMMON).find(n => norm(n).startsWith(q) && norm(n).length === n.length && !exclude.includes(norm(n))) || null
 }

@@ -228,8 +228,12 @@ svg { flex: none; }
 .inline-add-form input, .grocery-quick-form input { flex: 1; border: 1px solid var(--border); background: var(--surface); border-radius: 12px; padding: 9px 12px; font-size: 0.92rem; }
 .grocery-quick-form { margin-bottom: 0; }
 /* Add field of the shopping list: stays at the bottom of the screen while the list scrolls */
-.grocery-bar { flex-wrap: wrap; position: sticky; bottom: 0; z-index: 5; background: var(--surface); margin: 8px 0 -14px; padding: 10px 0 14px; }
-.grocery-bar input { min-width: 0; }
+.grocery-bar { position: sticky; bottom: 0; z-index: 5; background: var(--surface); margin: 8px 0 -14px; padding: 10px 0 14px; }
+.grocery-field { position: relative; flex: 1; min-width: 0; }
+.grocery-field input { display: block; width: 100%; font-family: inherit; }
+/* Same box and text metrics as the input, drawn on top: the typed part is invisible, the rest is grey */
+.grocery-ghost { position: absolute; inset: 0; display: flex; align-items: center; overflow: hidden; white-space: pre; pointer-events: none; border: 1px solid transparent; padding: 9px 12px; font-size: 0.92rem; color: var(--ink-faint); }
+.grocery-ghost span { visibility: hidden; }
 .grocery-add { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: none; border-radius: 12px; background: var(--fab); color: var(--fab-ink); cursor: pointer; }
 .grocery-add svg { width: 22px; height: 22px; }
 
@@ -323,18 +327,22 @@ table.week-table { border-collapse: collapse; width: 100%; min-width: 620px; tab
 .grocery-item .check-title { overflow-wrap: anywhere; }
 .grocery-amount { flex: none; min-width: 54px; padding: 0 12px; border: 0; background: none; font: inherit; font-size: 0.92rem; font-weight: 500; color: var(--ink); cursor: pointer; }
 .grocery-amount.is-one { font-weight: 400; color: var(--ink-faint); }
-.aisle-head { margin: 16px 0 6px; font-size: 0.92rem; font-weight: 600; color: var(--ink-soft); }
-.aisle-head:first-child { margin-top: 0; }
+/* One list per aisle; the wider gap between them replaces a heading */
+#groceryList .check-list + .check-list { margin-top: 15px; }
+.aisle-icon { flex: none; width: 21px; height: 21px; color: var(--ink-soft); }
+.is-ticked .aisle-icon { color: var(--ink-faint); }
+#view-groceries .grocery-head { flex-wrap: nowrap; }
+.grocery-actions { display: flex; gap: 6px; flex: none; }
+.grocery-actions .btn { padding: 6px 10px; }
+.grocery-actions svg { width: 18px; height: 18px; }
 .stepper { display: flex; align-items: center; gap: 14px; margin: 8px 0 18px; }
 .stepper button { width: 48px; height: 44px; border: none; border-radius: 12px; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 1.3rem; cursor: pointer; }
 .stepper button[disabled] { opacity: 0.4; cursor: default; }
 .stepper output { min-width: 34px; text-align: center; font-size: 1.2rem; font-weight: 600; }
 .aisle-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.aisle-chips button, .grocery-suggest button { border: none; border-radius: 999px; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 0.9rem; padding: 8px 14px; cursor: pointer; white-space: nowrap; }
+.aisle-chips button { display: inline-flex; align-items: center; gap: 7px; border: none; border-radius: 999px; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 0.9rem; padding: 8px 14px; cursor: pointer; white-space: nowrap; }
 .aisle-chips button.is-on { background: var(--ink); color: var(--bg); }
-.grocery-suggest { flex: 0 0 100%; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
-.grocery-suggest::-webkit-scrollbar { display: none; }
-.grocery-suggest button { flex: none; }
+.aisle-chips button.is-on .aisle-icon { color: inherit; }
 .grocery-row { width: 100%; align-items: center; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; padding: 14px 12px; -webkit-tap-highlight-color: transparent; transition: background-color .15s; }
 .grocery-row:active { background: var(--surface-3); }
 .grocery-row .grocery-check { pointer-events: none; transition: background-color .15s, border-color .15s; }
@@ -489,8 +497,13 @@ details[open] > .archive-toggle::before { transform: rotate(90deg); }
   .swipe-hint { display: block; }
   .push-prompt { bottom: calc(66px + max(10px, env(safe-area-inset-bottom))); }
   .toast, .snackbar { bottom: calc(146px + max(10px, env(safe-area-inset-bottom))); }
-  /* keep clear of the suggestions above the add field */
-  body[data-view="groceries"] .toast, body[data-view="groceries"] .snackbar { bottom: calc(176px + max(10px, env(safe-area-inset-bottom))); }
+  /* (more specific than the 16px rule above, which these fields would otherwise override) */
+  .grocery-field input, .grocery-ghost, .grocery-quick-form input { font-size: 16px; }
+  /* title and buttons on one line, also on a 375px iPhone */
+  #view-groceries .grocery-head { gap: 6px; }
+  .grocery-head h2 { font-size: 1.08rem; }
+  .grocery-actions { gap: 5px; }
+  .grocery-actions .btn { padding: 6px 8px; font-size: 0.8rem; }
 }
 @media (min-width: 761px) {
   .fab, .fab-menu { display: none !important; }
