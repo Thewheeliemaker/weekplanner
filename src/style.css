@@ -513,6 +513,7 @@ details[open] > .archive-toggle::before { transform: rotate(90deg); }
   .grocery-bar { position: fixed; left: 0; right: 0; bottom: calc(56px + max(10px, env(safe-area-inset-bottom))); z-index: 30; margin: 0; background: var(--bg); padding: 10px max(14px, env(safe-area-inset-right)) 18px max(14px, env(safe-area-inset-left)); }
   /* While typing, the tab bar makes room: the field sits right on top of the keyboard */
   body.is-typing .tabs { display: none; }
+  body.is-typing { padding-bottom: 10px; } /* no room needed for the tab bar; the field keeps its own 60px below */
   body.is-typing .grocery-bar { bottom: 0; padding-top: 8px; padding-bottom: 8px; }
   body.is-typing .toast, body.is-typing .snackbar { bottom: 72px; }
   #view-groceries { padding-bottom: 60px; }
