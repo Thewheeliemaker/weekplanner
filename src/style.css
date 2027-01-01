@@ -227,6 +227,9 @@ svg { flex: none; }
 .inline-add-form, .grocery-quick-form { display: flex; gap: 8px; align-items: center; margin-bottom: 14px; }
 .inline-add-form input, .grocery-quick-form input { flex: 1; border: 1px solid var(--border); background: var(--surface); border-radius: 12px; padding: 9px 12px; font-size: 0.92rem; }
 .grocery-quick-form { margin-bottom: 0; }
+/* Add field of the shopping list: stays at the bottom of the screen while the list scrolls */
+.grocery-bar { position: sticky; bottom: 0; z-index: 5; background: var(--surface); margin: 8px 0 -14px; padding: 10px 0 14px; }
+.grocery-bar input { min-width: 0; }
 
 /* ── week table (desktop) ── */
 .week-table-wrap { overflow-x: auto; border-radius: var(--radius); margin-top: 10px; border: 1px solid var(--border); }
@@ -455,6 +458,9 @@ details[open] > .archive-toggle::before { transform: rotate(90deg); }
   .fab { display: grid; place-items: center; position: fixed; right: max(18px, calc(env(safe-area-inset-right) + 12px)); bottom: calc(76px + max(10px, env(safe-area-inset-bottom))); z-index: 45; width: 56px; height: 56px; border-radius: 20px; border: none; background: var(--fab); color: var(--fab-ink); box-shadow: var(--shadow); cursor: pointer; }
   .fab svg { width: 26px; height: 26px; transition: transform .15s; }
   .fab.is-open svg { transform: rotate(45deg); }
+  /* Sits on top of the tab bar, in line with the + button; the right padding keeps clear of it */
+  .grocery-bar { position: fixed; left: 0; right: 0; bottom: calc(56px + max(10px, env(safe-area-inset-bottom))); z-index: 30; margin: 0; background: var(--bg); padding: 20px calc(max(18px, calc(env(safe-area-inset-right) + 12px)) + 68px) 26px max(14px, env(safe-area-inset-left)); }
+  #view-groceries { padding-bottom: 80px; }
   .week-actions { display: none; }
   .status-legend { display: none; }
   /* 16px+ text in fields stops iOS Safari from zooming in when you tap them */
