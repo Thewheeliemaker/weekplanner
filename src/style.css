@@ -325,12 +325,21 @@ table.week-table { border-collapse: collapse; width: 100%; min-width: 620px; tab
 .grocery-item { display: flex; align-items: stretch; border-radius: var(--radius-sm); background: var(--surface-2); overflow: hidden; }
 .grocery-item .grocery-row { flex: 1; min-width: 0; border-radius: 0; }
 .grocery-item .check-title { overflow-wrap: anywhere; }
-.grocery-amount { flex: none; min-width: 54px; padding: 0 12px; border: 0; background: none; font: inherit; font-size: 0.92rem; font-weight: 500; color: var(--ink); cursor: pointer; }
-.grocery-amount.is-one { font-weight: 400; color: var(--ink-faint); }
+/* The whole right side is the tap target; the white pill shows that it is a button of its own */
+.grocery-amount { flex: none; display: grid; place-items: center; min-width: 64px; padding: 0 10px; border: 0; background: none; font: inherit; color: var(--ink); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.grocery-amount span { min-width: 42px; padding: 5px 9px; border-radius: 999px; background: var(--surface); text-align: center; font-size: 0.92rem; font-weight: 600; }
+.grocery-amount.is-one span { font-weight: 400; color: var(--ink-soft); }
+.grocery-amount:active span { background: var(--surface-3); }
+.is-ticked .grocery-amount span { color: var(--ink-faint); }
 /* One list per aisle; the wider gap between them replaces a heading */
 #groceryList .check-list + .check-list { margin-top: 15px; }
 .aisle-icon { flex: none; width: 21px; height: 21px; color: var(--ink-soft); }
-.is-ticked .aisle-icon { color: var(--ink-faint); }
+/* The tick box holds the aisle icon; ticking swaps it for a green tick */
+.grocery-row .grocery-check { width: 34px; height: 34px; border-radius: 10px; }
+.grocery-row .grocery-check svg { grid-area: 1 / 1; }
+.grocery-row .grocery-check .aisle-icon { width: 20px; height: 20px; color: var(--ink-soft); opacity: 1; }
+.grocery-row .grocery-check .tick-icon { width: 18px; height: 18px; }
+.grocery-row .grocery-check.is-checked .aisle-icon { opacity: 0; }
 #view-groceries .grocery-head { flex-wrap: nowrap; }
 .grocery-actions { display: flex; gap: 6px; flex: none; }
 .grocery-actions .btn { padding: 6px 10px; }
@@ -343,7 +352,7 @@ table.week-table { border-collapse: collapse; width: 100%; min-width: 620px; tab
 .aisle-chips button { display: inline-flex; align-items: center; gap: 7px; border: none; border-radius: 999px; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 0.9rem; padding: 8px 14px; cursor: pointer; white-space: nowrap; }
 .aisle-chips button.is-on { background: var(--ink); color: var(--bg); }
 .aisle-chips button.is-on .aisle-icon { color: inherit; }
-.grocery-row { width: 100%; align-items: center; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; padding: 14px 12px; -webkit-tap-highlight-color: transparent; transition: background-color .15s; }
+.grocery-row { width: 100%; align-items: center; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; padding: 9px 10px; -webkit-tap-highlight-color: transparent; transition: background-color .15s; }
 .grocery-row:active { background: var(--surface-3); }
 .grocery-row .grocery-check { pointer-events: none; transition: background-color .15s, border-color .15s; }
 .grocery-row .grocery-check svg { transition: opacity .15s; }
@@ -523,11 +532,14 @@ details[open] > .archive-toggle::before { transform: rotate(90deg); }
 /* ── add/edit forms as a sheet over the current screen ── */
 body.sheet-open { overflow: hidden; }
 #formBackdrop { z-index: 95; }
-.add-panel.form-sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 100; margin: 0 auto; max-width: 640px; max-height: 92vh; overflow-y: auto; overscroll-behavior: contain;
+.add-panel.form-sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 100; margin: 0 auto; max-width: 640px; max-height: min(92vh, calc(100vh - env(safe-area-inset-top) - 20px)); overflow-y: auto; overscroll-behavior: contain;
   background: var(--surface); border-radius: 20px 20px 0 0; box-shadow: var(--shadow);
   padding: 8px max(18px, calc(env(safe-area-inset-left) + 12px)) max(18px, calc(env(safe-area-inset-bottom) + 10px)) max(18px, calc(env(safe-area-inset-right) + 12px));
   animation: sheetUp .22s ease-out; }
-.form-sheet .panel-head-row { margin-bottom: 4px; }
+/* Title and close button stay in view while the sheet scrolls; the button is a full 44px tap target */
+.form-sheet > .panel-head-row { position: sticky; top: -8px; /* = padding of the sheet, so nothing shows above it */ z-index: 3; background: var(--surface); margin-bottom: 0; padding: 4px 0; flex-wrap: nowrap; }
+.form-sheet > .panel-head-row .icon-btn { width: 44px; height: 44px; color: var(--ink); touch-action: manipulation; }
+.form-sheet > .panel-head-row .icon-btn svg { width: 20px; height: 20px; }
 .form-sheet .panel-head-row h3 { font-size: 1.2rem; margin: 0; }
 .form-sheet .add-form { margin-top: 6px; }
 .form-sheet .sheet-actions { position: sticky; bottom: calc(-1 * max(18px, calc(env(safe-area-inset-bottom) + 10px))); background: var(--surface); padding: 10px 0 max(4px, env(safe-area-inset-bottom)); margin-top: 4px; }
@@ -538,6 +550,7 @@ body.sheet-open { overflow: hidden; }
 @media (min-width: 761px) {
   .add-panel.form-sheet { top: 0; bottom: 0; left: 0; right: 0; margin: auto; height: fit-content; width: min(560px, calc(100vw - 32px)); max-height: 88vh; border-radius: var(--radius); padding: 14px 20px 18px; animation: popIn .15s ease-out; }
   .form-sheet .sheet-grip { display: none; }
+  .form-sheet > .panel-head-row { top: -14px; }
   .form-sheet .sheet-actions { bottom: -18px; padding-bottom: 4px; }
 }
 
