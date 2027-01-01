@@ -111,11 +111,11 @@ async function deleteManyWithUndo(table, docs, label) {
 
 // ── modal ──
 const modalOverlay = $('modalOverlay'), modalBox = $('modalBox')
-function showChoiceModal(title, message, choices) {
+function showChoiceModal(title, message, choices, cancelLabel = 'Annuleren') {
   return new Promise(resolve => {
     modalBox.innerHTML = '<h3>' + esc(title) + '</h3><p class="modal-msg">' + esc(message) + '</p><div class="modal-actions">' +
       choices.map(c => '<button type="button" class="btn ' + (c.variant || 'btn-ghost') + '" data-id="' + esc(c.id) + '">' + esc(c.label) + '</button>').join('') +
-      '<button type="button" class="btn btn-ghost" id="modal-cancel">Annuleren</button></div>'
+      '<button type="button" class="btn btn-ghost" id="modal-cancel">' + esc(cancelLabel) + '</button></div>'
     modalOverlay.hidden = false
     let done = false
     const finish = r => { if (done) return; done = true; modalOverlay.hidden = true; resolve(r) }
@@ -1018,7 +1018,7 @@ const addDropdownMenu = $('addDropdownMenu')
 function hideAllPanels() { closeFormSheets(); closeInlineDetail() }
 // Form sheets: show a backdrop and lock page scroll while one is open
 const formBackdrop = $('formBackdrop')
-function closeFormSheets() { FORM_SHEETS.forEach(el => { el.hidden = true }) }
+function closeFormSheets() { commitItemName(); FORM_SHEETS.forEach(el => { el.hidden = true }) }
 function syncFormSheets() {
   const open = FORM_SHEETS.some(el => !el.hidden)
   if (formBackdrop.hidden === open) formBackdrop.hidden = !open // only write on change (avoids observer loops)
@@ -1354,8 +1354,8 @@ $('itemForm').addEventListener('submit', async (ev) => {
 function groceryToRow(g) { return { id: g.id, naam: g.naam, afgevinkt: !!g.afgevinkt, created_at: g.createdAt } }
 function openGrocery(key) { return state.groceries.find(g => !g.afgevinkt && itemKey(g.naam) === key) }
 
-// items: [{ name, amount }]. Products that are already on the list are not added twice; if an amount
-// was typed for one of them, the amount on the list is updated instead.
+// items: [{ name, amount }]. For products that are already on the list you choose: raise the amount there,
+// or leave the double one out. New products are added straight away.
 async function addGroceries(items) {
   const fresh = new Map(), already = []
   for (const it of items) {
@@ -1372,18 +1372,26 @@ async function addGroceries(items) {
   if (failed) { toast('Toevoegen mislukt.'); return false }
   const messages = []
   if (fresh.size) messages.push(fresh.size === 1 ? formatItem([...fresh.values()][0]) + ' toegevoegd.' : fresh.size + ' boodschappen toegevoegd.')
-  const same = []
-  for (const { there, item } of already) {
-    const old = parseItem(there.naam)
-    if (item.amount === 1 || item.amount === old.amount) { same.push(old.name); continue }
-    const naam = formatItem({ name: old.name, amount: item.amount })
-    const { error } = await dbWrite('update', 'boodschappen', { id: there.id, data: { naam } })
-    messages.push(error ? old.name + ' aanpassen mislukt.' : old.name + ' stond er al, nu ' + item.amount + '×.')
-  }
-  if (same.length) messages.push(same.join(', ') + (same.length === 1 ? ' staat' : ' staan') + ' al op de lijst.')
   if (messages.length) toast(messages.join(' '))
   await loadGroceries()
+  if (already.length) await resolveDoubles(already)
   return true
+}
+async function resolveDoubles(doubles) {
+  const changes = doubles.map(({ there, item }) => {
+    const old = parseItem(there.naam)
+    return { id: there.id, name: old.name, from: old.amount, to: Math.min(MAX_AMOUNT, old.amount + item.amount) }
+  })
+  document.activeElement?.blur() // closes the keyboard, which would cover the question
+  const one = changes.length === 1 ? changes[0] : null
+  const message = one ? `${one.name} staat al op de lijst (${one.from}×).` : 'Deze staan al op de lijst: ' + changes.map(c => `${c.name} (${c.from}×)`).join(', ') + '.'
+  const choice = await showChoiceModal(one ? 'Dubbel product' : 'Dubbele producten', message + ' Wat wil je doen?',
+    [{ id: 'raise', label: one ? `Aantal verhogen naar ${one.to}×` : 'Aantallen verhogen', variant: 'btn-primary' }],
+    one ? 'Dubbele verwijderen' : 'Dubbelen verwijderen')
+  if (choice !== 'raise') return
+  const results = await Promise.all(changes.map(c => dbWrite('update', 'boodschappen', { id: c.id, data: { naam: formatItem({ name: c.name, amount: c.to }) } })))
+  toast(results.some(r => r.error) ? 'Aantal verhogen mislukt.' : changes.map(c => `${c.name} ${c.to}×`).join(', ') + '.')
+  await loadGroceries()
 }
 // Clear the field right away so you can keep typing; put the text back if saving failed
 async function submitGroceryInput(input, text = input.value) {
@@ -1457,8 +1465,7 @@ function renderCompletion(ev) {
   if (ev?.inputType?.startsWith('delete')) return // backspace = "not that one"
   const { name } = parseItem(input.value.split(/[,;]/).pop())
   if (!name || !input.value.endsWith(name) || input.selectionStart !== input.value.length) return
-  const onList = state.groceries.filter(g => !g.afgevinkt).map(g => itemKey(g.naam))
-  const full = completeProduct(name, groceryMeta.archive.map(x => x.naam), onList)
+  const full = completeProduct(name, groceryMeta.archive.map(x => x.naam))
   if (!full) return
   const typed = document.createElement('span'); typed.textContent = input.value
   ghost.append(typed, full.slice(name.length))
@@ -1471,8 +1478,8 @@ function completedText() {
   return completion ? v.slice(0, v.length - completion.typed.length) + completion.full : v
 }
 $('g-input').addEventListener('input', onFieldInput)
-$('g-input').addEventListener('blur', () => { completion = null; $('groceryGhost').textContent = '' })
-$('g-input').addEventListener('focus', () => renderCompletion())
+$('g-input').addEventListener('blur', () => { document.body.classList.remove('is-typing'); completion = null; $('groceryGhost').textContent = '' })
+$('g-input').addEventListener('focus', () => { document.body.classList.add('is-typing'); renderCompletion() })
 $('g-input').addEventListener('keydown', ev => {
   if (ev.isComposing) return
   const atEnd = ev.target.selectionStart === ev.target.value.length
@@ -1654,7 +1661,7 @@ function groceryAisle(naam) {
 }
 function groceryRowHtml(g) {
   const { name, amount } = parseItem(g.naam), aisle = AISLES.find(a => a.id === groceryAisle(g.naam))
-  return `<li class="grocery-item${g.afgevinkt ? ' is-ticked' : ''}"><button type="button" class="check-row grocery-row" data-id="${esc(g.id)}" aria-label="${esc(g.naam)} afvinken (${esc(aisle.label)})"><span class="grocery-check${g.afgevinkt ? ' is-checked' : ''}" aria-hidden="true">${aisleIcon(aisle.id)}<svg class="tick-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"></path></svg></span><span class="check-body"><span class="check-title${g.afgevinkt ? ' is-done' : ''}">${esc(name)}</span></span></button><button type="button" class="grocery-amount${amount === 1 ? ' is-one' : ''}" data-id="${esc(g.id)}" aria-label="Aantal en afdeling van ${esc(name)}, nu ${amount}"><span>${amount}×</span></button></li>`
+  return `<li class="grocery-item${g.afgevinkt ? ' is-ticked' : ''}"><button type="button" class="check-row grocery-row" data-id="${esc(g.id)}" aria-label="${esc(g.naam)} afvinken (${esc(aisle.label)})"><span class="grocery-check${g.afgevinkt ? ' is-checked' : ''}" aria-hidden="true">${aisleIcon(aisle.id)}<svg class="tick-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"></path></svg></span><span class="check-body"><span class="check-title${g.afgevinkt ? ' is-done' : ''}">${esc(name)}</span></span></button><button type="button" class="grocery-amount${amount === 1 ? ' is-one' : ''}" data-id="${esc(g.id)}" aria-label="${esc(name)} aanpassen, aantal nu ${amount}"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4.5L16.5 4a2 2 0 0 1 3 0l.5.5a2 2 0 0 1 0 3L8.5 19z"></path></svg>${amount}×</span></button></li>`
 }
 function renderGroceries() {
   const box = $('groceryList'), empty = $('groceryEmpty')
@@ -1669,18 +1676,42 @@ function renderGroceries() {
   box.querySelectorAll('.grocery-amount').forEach(btn => btn.addEventListener('click', () => openGroceryItem(btn.dataset.id)))
 }
 
-// ── amount + aisle of one item ──
-let openItem = null // { id, name, amount, saved }
-let amountTimer = null
+// ── name, amount and aisle of one item ──
+let openItem = null // { id, name, amount, saved, timer }
 function openGroceryItem(id) {
   const g = state.groceries.find(x => x.id === id); if (!g) return
   hideAllPanels()
-  const { name, amount } = parseItem(g.naam)
-  openItem = { id, name, amount, saved: amount }
-  $('gi-title').textContent = name
+  openItem = { id, ...parseItem(g.naam), saved: g.naam, timer: null }
+  $('gi-name').value = openItem.name
   renderGroceryItem()
   groceryItemPanel.hidden = false
 }
+// Show the change right away; save once after a few quick taps
+function saveItem(item, delay) {
+  const naam = formatItem(item)
+  state.groceries = state.groceries.map(g => g.id === item.id ? { ...g, naam } : g)
+  renderGroceryItem(); renderGroceries()
+  clearTimeout(item.timer)
+  item.timer = setTimeout(async () => {
+    if (naam === item.saved) return
+    const { error } = await dbWrite('update', 'boodschappen', { id: item.id, data: { naam } })
+    if (error) { toast('Opslaan mislukt.'); loadGroceries() } else item.saved = naam
+  }, delay)
+}
+// Called when the name field is left and when the sheet closes (also by tapping next to it)
+function commitItemName() {
+  if (!openItem || groceryItemPanel.hidden) return
+  const typed = parseItem($('gi-name').value), name = capitalize(typed.name), old = openItem.name
+  if (!name || (name === old && typed.amount === 1)) { $('gi-name').value = old; return }
+  const other = openGrocery(itemKey(name))
+  if (other && other.id !== openItem.id) { toast(parseItem(other.naam).name + ' staat al op de lijst, naam niet gewijzigd.'); $('gi-name').value = old; return }
+  openItem.name = name
+  if (typed.amount > 1) openItem.amount = typed.amount
+  $('gi-name').value = name
+  saveItem(openItem, 0)
+}
+$('gi-name').addEventListener('change', commitItemName)
+$('gi-name').addEventListener('keydown', ev => { if (ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); ev.target.blur() } })
 function renderGroceryItem() {
   $('gi-amount').textContent = openItem.amount
   $('gi-minus').disabled = openItem.amount <= 1
@@ -1689,25 +1720,17 @@ function renderGroceryItem() {
   $('gi-aisles').innerHTML = AISLES.map(a => `<button type="button" data-aisle="${a.id}" class="${a.id === current ? 'is-on' : ''}" aria-pressed="${a.id === current}">${aisleIcon(a.id)}${esc(a.label)}</button>`).join('')
 }
 function stepAmount(d) {
-  const item = openItem
-  item.amount = Math.min(MAX_AMOUNT, Math.max(1, item.amount + d))
-  const naam = formatItem(item)
-  state.groceries = state.groceries.map(g => g.id === item.id ? { ...g, naam } : g)
-  renderGroceryItem(); renderGroceries()
-  // Save once after a few quick taps
-  clearTimeout(amountTimer)
-  amountTimer = setTimeout(async () => {
-    if (item.amount === item.saved) return
-    const { error } = await dbWrite('update', 'boodschappen', { id: item.id, data: { naam } })
-    if (error) { toast('Opslaan mislukt.'); loadGroceries() } else item.saved = item.amount
-  }, 500)
+  openItem.amount = Math.min(MAX_AMOUNT, Math.max(1, openItem.amount + d))
+  saveItem(openItem, 500)
 }
 $('gi-minus').addEventListener('click', () => stepAmount(-1))
 $('gi-plus').addEventListener('click', () => stepAmount(1))
-$('gi-close').addEventListener('click', () => { groceryItemPanel.hidden = true })
+$('gi-close').addEventListener('click', closeFormSheets)
+$('gi-done').addEventListener('click', closeFormSheets)
 // A chosen aisle is remembered for this product, for the whole family
 $('gi-aisles').addEventListener('click', async ev => {
   const b = ev.target.closest('[data-aisle]'); if (!b) return
+  commitItemName()
   const key = itemKey(openItem.name), aisle = b.dataset.aisle
   const change = map => { const m = { ...map }; if (aisle === recogniseAisle(openItem.name)) delete m[key]; else m[key] = aisle; return m }
   const before = groceryMeta.aisles

@@ -309,13 +309,15 @@
       <div id="groceryArchiveList"></div>
     </div>
 
-    <div class="add-panel form-sheet" id="groceryItemPanel" role="dialog" aria-modal="true" aria-labelledby="gi-title" hidden>
+    <div class="add-panel form-sheet" id="groceryItemPanel" role="dialog" aria-modal="true" aria-label="Boodschap aanpassen" hidden>
       <div class="sheet-grip"></div>
-      <div class="panel-head-row"><h3 id="gi-title"></h3><button type="button" class="icon-btn" id="gi-close" aria-label="Sluiten"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"></path></svg></button></div>
+      <div class="panel-head-row"><h3>Boodschap aanpassen</h3><button type="button" class="icon-btn" id="gi-close" aria-label="Sluiten"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"></path></svg></button></div>
+      <div class="field"><label for="gi-name">Naam</label><input type="text" id="gi-name" maxlength="60" autocomplete="off" enterkeyhint="done" /></div>
       <p class="panel-sub">Aantal</p>
       <div class="stepper"><button type="button" id="gi-minus" aria-label="Eén minder">−</button><output id="gi-amount" aria-live="polite">1</output><button type="button" id="gi-plus" aria-label="Eén meer">+</button></div>
       <p class="panel-sub">Afdeling</p>
       <div class="aisle-chips" id="gi-aisles"></div>
+      <div class="form-actions sheet-actions"><button type="button" class="btn btn-primary" id="gi-done">Klaar</button></div>
     </div>
 
     <div class="add-panel form-sheet" id="groceryPanel" role="dialog" aria-modal="true" aria-label="Boodschap toevoegen" hidden>

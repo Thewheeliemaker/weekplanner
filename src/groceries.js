@@ -101,7 +101,7 @@ export function splitInput(text) {
 // often comes first, then everyday products, then the rest (short names first: "Kaas" before "Karbonade").
 const STAPLES = ['Melk', 'Brood', 'Kaas', 'Eieren', 'Boter', 'Tomaten', 'Bananen', 'Appels', 'Aardappelen', 'Yoghurt', 'Kipfilet', 'Gehakt', 'Pasta', 'Rijst', 'Wc-papier', 'Koffie', 'Komkommer', 'Paprika', 'Uien', 'Chips', 'Water']
 const COMMON = STAPLES.concat(AISLES.flatMap(a => split(a.words)).sort((a, b) => a.length - b.length).map(w => w.charAt(0).toUpperCase() + w.slice(1)))
-export function completeProduct(typed, history, exclude) {
+export function completeProduct(typed, history) {
   const q = norm(typed)
   // (accents that change the length would put the grey text in the wrong place)
   if (q.length < 2 || q.length !== typed.length) return null
@@ -113,5 +113,5 @@ export function completeProduct(typed, history, exclude) {
   // A complete product ("kip") is never turned into another one ("Kipfilet")
   if (EXACT.has(q) || counts.has(q)) return null
   const own = [...counts.values()].sort((a, b) => b.n - a.n).map(c => c.name)
-  return own.concat(COMMON).find(n => norm(n).startsWith(q) && norm(n).length === n.length && !exclude.includes(norm(n))) || null
+  return own.concat(COMMON).find(n => norm(n).startsWith(q) && norm(n).length === n.length) || null
 }
