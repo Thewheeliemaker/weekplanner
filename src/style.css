@@ -234,6 +234,18 @@ svg { flex: none; }
 /* Same box and text metrics as the input, drawn on top: the typed part is invisible, the rest is grey */
 .grocery-ghost { position: absolute; inset: 0; display: flex; align-items: center; overflow: hidden; white-space: pre; pointer-events: none; border: 1px solid transparent; padding: 9px 12px; font-size: 0.92rem; color: var(--ink-faint); }
 .grocery-ghost span { visibility: hidden; }
+/* Amount inside the field: only there while typing; the minus only from 2x */
+.field-amount { position: absolute; top: 0; right: 0; bottom: 0; display: flex; }
+.field-amount button { display: grid; place-items: center; width: 36px; padding: 0; border: 0; background: none; font: inherit; color: var(--ink); cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.field-amount #fa-minus { font-size: 1.2rem; }
+.field-amount #fa-plus { width: 50px; }
+.field-amount span { min-width: 38px; padding: 4px 6px; border-radius: 999px; background: var(--surface-2); text-align: center; font-size: 0.9rem; }
+.field-amount.is-more span { font-weight: 600; }
+.field-amount button:active span { background: var(--surface-3); }
+.grocery-field.has-amount input { padding-right: 52px; }
+.grocery-field.has-amount .grocery-ghost { right: 52px; padding-right: 0; }
+.grocery-field.has-more input { padding-right: 88px; }
+.grocery-field.has-more .grocery-ghost { right: 88px; }
 .grocery-add { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: none; border-radius: 12px; background: var(--fab); color: var(--fab-ink); cursor: pointer; }
 .grocery-add svg { width: 22px; height: 22px; }
 

@@ -1389,9 +1389,10 @@ async function addGroceries(items) {
 async function submitGroceryInput(input, text = input.value) {
   const items = splitInput(text).map(parseItem)
   if (items.length === 0) return false
-  input.value = ''; renderCompletion()
+  input.value = ''; if (input.id === 'g-input') fieldAmount = 1
+  renderField()
   const ok = await addGroceries(items)
-  if (!ok && !input.value) { input.value = text; renderCompletion() }
+  if (!ok && !input.value) { input.value = text; renderField() }
   return ok
 }
 // A pasted list (one product per line) becomes comma separated, otherwise the lines would stick together
@@ -1407,6 +1408,49 @@ async function submitGroceryInput(input, text = input.value) {
 // Inline completion: the rest of the product appears in grey behind what you type (the part after the
 // last comma). Enter takes it over, the + button adds exactly what was typed.
 let completion = null // { full, typed }
+// Amount set with the button inside the field, for the product being typed. An amount in the text
+// itself ("2x melk") wins; stepping then moves it from the text to the button.
+let fieldAmount = 1, fieldText = ''
+function typedItem() {
+  const last = $('g-input').value.split(/[,;]/).pop(), item = parseItem(last)
+  return { last, name: item.name, explicit: item.name !== last.replace(/\s+/g, ' ').trim(), amount: item.amount }
+}
+function renderAmount() {
+  const t = typedItem()
+  fieldText = $('g-input').value
+  if (!fieldText.trim()) fieldAmount = 1
+  const n = t.explicit ? t.amount : fieldAmount, field = $('fieldAmount').parentElement
+  $('fieldAmount').hidden = !t.name
+  $('fieldAmount').classList.toggle('is-more', n > 1)
+  $('fa-minus').hidden = n <= 1
+  $('fa-plus').firstElementChild.textContent = n + '×'
+  $('fa-plus').setAttribute('aria-label', 'Aantal ' + n + ', tik voor één meer')
+  field.classList.toggle('has-amount', !!t.name)
+  field.classList.toggle('has-more', !!t.name && n > 1)
+}
+function renderField(ev) { renderAmount(); renderCompletion(ev) }
+function stepFieldAmount(d) {
+  const input = $('g-input'), t = typedItem(), suggested = !!completion
+  if (t.explicit) input.value = input.value.slice(0, input.value.length - t.last.length) + t.last.match(/^\s*/)[0] + t.name
+  fieldAmount = Math.min(MAX_AMOUNT, Math.max(1, (t.explicit ? t.amount : fieldAmount) + d))
+  renderAmount()
+  if (suggested) renderCompletion() // the field got narrower or wider
+}
+$('fa-plus').addEventListener('click', () => stepFieldAmount(1))
+$('fa-minus').addEventListener('click', () => stepFieldAmount(-1))
+function withAmount(text) { return fieldAmount > 1 && !typedItem().explicit && typedItem().name ? text.trimEnd() + ' ' + fieldAmount + '×' : text }
+// A comma starts the next product: write the chosen amount into the text, so it stays with this one
+function onFieldInput(ev) {
+  const input = ev.target, v = input.value, before = fieldText
+  // (compare with the previous text: dictation and paste insert more than one character at a time)
+  const added = v.startsWith(before) ? v.slice(before.length) : ''
+  const bareNumber = /(^|[,;])\s*\d+$/.test(before) // "1," may become "1,5 liter"
+  if (fieldAmount > 1 && /^\s*[,;]/.test(added) && !bareNumber) {
+    input.value = before.trimEnd() + ' ' + fieldAmount + '×' + added.trimStart()
+    fieldAmount = 1
+  }
+  renderField(ev)
+}
 function renderCompletion(ev) {
   const input = $('g-input'), ghost = $('groceryGhost')
   completion = null; ghost.textContent = ''
@@ -1426,15 +1470,15 @@ function completedText() {
   const v = $('g-input').value
   return completion ? v.slice(0, v.length - completion.typed.length) + completion.full : v
 }
-$('g-input').addEventListener('input', renderCompletion)
+$('g-input').addEventListener('input', onFieldInput)
 $('g-input').addEventListener('blur', () => { completion = null; $('groceryGhost').textContent = '' })
 $('g-input').addEventListener('focus', () => renderCompletion())
 $('g-input').addEventListener('keydown', ev => {
   if (ev.isComposing) return
   const atEnd = ev.target.selectionStart === ev.target.value.length
   if (!atEnd) { completion = null; $('groceryGhost').textContent = '' }
-  if (ev.key === 'Enter') { ev.preventDefault(); submitGroceryInput(ev.target, completedText()) }
-  else if (ev.key === 'ArrowRight' && completion) { ev.preventDefault(); ev.target.value = completedText(); renderCompletion() }
+  if (ev.key === 'Enter') { ev.preventDefault(); submitGroceryInput(ev.target, withAmount(completedText())) }
+  else if (ev.key === 'ArrowRight' && completion) { ev.preventDefault(); ev.target.value = completedText(); renderField() }
 })
 // Tapping + must not take the focus (and the keyboard) away from the field
 $('groceryForm').addEventListener('mousedown', ev => { if (ev.target.closest('button')) ev.preventDefault() })
@@ -1442,7 +1486,7 @@ $('groceryForm').addEventListener('mousedown', ev => { if (ev.target.closest('bu
 $('btnNewGrocery').addEventListener('click', () => { const was = groceryPanel.hidden; hideAllPanels(); groceryPanel.hidden = !was; if (!groceryPanel.hidden) focusSoon('gq-input') })
 $('gq-cancel').addEventListener('click', () => groceryPanel.hidden = true)
 $('groceryQuickForm').addEventListener('submit', ev => { ev.preventDefault(); submitGroceryInput($('gq-input')).then(ok => { if (ok) groceryPanel.hidden = true }) })
-$('groceryForm').addEventListener('submit', ev => { ev.preventDefault(); submitGroceryInput($('g-input')) })
+$('groceryForm').addEventListener('submit', ev => { ev.preventDefault(); submitGroceryInput($('g-input'), withAmount($('g-input').value)) })
 const afterClear = () => { loadGroceries(); loadGroceryMeta() }
 $('clearGroceries').addEventListener('click', () => { if (state.groceries.length === 0) { toast('Lijst is al leeg.'); return }; deleteManyWithUndo('boodschappen', state.groceries.map(groceryToRow), 'boodschappenlijst gewist').then(afterClear) })
 $('clearCheckedGroceries').addEventListener('click', () => { const checked = state.groceries.filter(g => g.afgevinkt); if (checked.length === 0) { toast('Nog niets afgevinkt.'); return }; deleteManyWithUndo('boodschappen', checked.map(groceryToRow), 'afgevinkte items gewist').then(afterClear) })
