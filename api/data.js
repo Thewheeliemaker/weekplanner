@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import webpush from 'web-push'
 import { checkPassword } from './_lib/auth.js'
+import { archiveGroceries, unarchiveGroceries } from './_lib/groceryArchive.js'
 
 const ALLOWED_TABLES = ['entries', 'boodschappen', 'favorieten', 'photos', 'settings']
 
@@ -85,12 +86,12 @@ export default async function handler(req, res) {
       if (!data) return res.status(400).json({ error: 'Missing data' })
       result = await supabase.from(table).update(data).eq('id', id).select()
     } else if (action === 'delete' && id) {
-      result = await supabase.from(table).delete().eq('id', id)
+      result = await supabase.from(table).delete().eq('id', id).select()
     } else if (action === 'update_many' && ids && Array.isArray(ids)) {
       if (!data) return res.status(400).json({ error: 'Missing data' })
       result = await supabase.from(table).update(data).in('id', ids).select()
     } else if (action === 'delete_many' && ids && Array.isArray(ids)) {
-      result = await supabase.from(table).delete().in('id', ids)
+      result = await supabase.from(table).delete().in('id', ids).select()
     } else {
       return res.status(400).json({ error: 'Invalid action/params' })
     }
@@ -102,6 +103,14 @@ export default async function handler(req, res) {
       const entries = (Array.isArray(result.data) ? result.data : [result.data]).filter(e => e.category !== 'eten')
       // One push per subscriber; bulk inserts (roster scan) become a single summary
       if (entries.length) try { await sendPushNotifications(supabase, entries, currentUser) } catch {}
+    }
+
+    // Cleared groceries go to the archive; undoing a clear (insert with the original ids) takes them out
+    if (table === 'boodschappen') {
+      try {
+        if (action === 'delete' || action === 'delete_many') await archiveGroceries(supabase, result.data)
+        else if (action === 'insert' && silent) await unarchiveGroceries(supabase, result.data)
+      } catch (e) { console.error('grocery archive:', e.message) }
     }
 
     res.status(200).json({ ok: true, data: result.data })

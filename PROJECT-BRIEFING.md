@@ -34,6 +34,7 @@ src/
   main.js             — alle app-logica (~1900 regels)
   style.css           — alle styling met CSS custom properties
   supabase.js         — Supabase client init
+  groceries.js        — boodschappen: afdelingen, herkenning, aantallen, suggesties (zonder DOM)
   holidays.js         — Nederlandse feestdagen berekenen (gedeeld met api/)
 api/
   auth.js             — wachtwoordcheck + limiet op inlogpogingen, geeft het agenda-token terug
@@ -50,6 +51,7 @@ api/
     digest.js         — runDigest(): opbouw digest + atomaire claim per dag
     reminders.js      — runReminders(): herinneringen die nu verstuurd moeten worden
     time.js           — datum/tijd in Europe/Amsterdam
+    groceryArchive.js — archief van gewiste boodschappen
 public/
   sw.js               — service worker: offline-cache (wp-shell-v2) + push
   manifest.json
@@ -74,7 +76,10 @@ vercel.json           — Vercel cron-configuratie (vangnet voor de digest)
    - filterknoppen per persoon; de kop, de weekbalk en de namenbalk blijven staan tijdens het scrollen;
    - vegen links/rechts wisselt van week. Er is géén vegen-om-te-verwijderen: dat botste met het bladeren;
    - op desktop een tabel (kolommen = personen) met vaste kolomkoppen; desktop start op Week.
-3. **Lijst**: boodschappen met afvinken en favorieten om snel toe te voegen. Het invoerveld staat vast onderaan (op mobiel net boven de tabbalk, naast de +-knop).
+3. **Lijst**: boodschappen met afvinken. Het invoerveld met een vierkante +-knop staat vast onderaan (op mobiel net boven de tabbalk; de zwevende +-knop is hier verborgen). **Archief** toont gewiste boodschappen per wismoment, nieuwste eerst; tikken zet iets terug op de lijst.
+   - **Afdelingen:** kopjes in winkelvolgorde (Groente & fruit, Brood & bakkerij, … Overig), automatisch herkend met een woordenlijst in `src/groceries.js`. Afgevinkt staat onderaan. Zelf een andere afdeling kiezen wordt per product onthouden voor het hele gezin.
+   - **Aantal:** tik op "1×" rechts in een rij voor aantal en afdeling. Typen kan ook: "2x melk" of "melk 2x". Het aantal zit in `naam` ("Melk 2×"); er is geen aparte kolom.
+   - **Toevoegen:** meerdere tegelijk met komma's (of een geplakte lijst), suggesties tijdens het typen (eerst uit het archief, dan veelgekochte producten) en geen dubbele: staat iets al op de lijst, dan komt er een melding of wordt het aantal aangepast.
 4. **Bord**:
    - **Fysiek bord:** items die digitaal zijn toegevoegd maar nog niet op het fysieke bord staan. Vinkje = "overgezet". Hier zit ook Rooster scannen.
    - **Mijn werkagenda** (alleen als de persoon dit aanzet): zie "Werkagenda-lijst" hieronder.
@@ -125,7 +130,7 @@ vercel.json           — Vercel cron-configuratie (vangnet voor de digest)
 ### `boodschappen` — boodschappenlijst
 - `naam`, `afgevinkt` (bool), `created_at`
 
-### `favorieten` — boodschappen die je snel kunt toevoegen
+### `favorieten` — niet meer in gebruik (januari 2027 uit de app gehaald, de rijen staan er nog)
 - `naam`, `created_at`
 
 ### `photos` — geparkeerd
@@ -133,7 +138,7 @@ vercel.json           — Vercel cron-configuratie (vangnet voor de digest)
 
 ### `settings` — key-value instellingen
 - `id` (string key), `value` (JSONB), `updated_at`
-- **Gezinsbreed**: `location`, `digest_optout` (array van namen), `digest_time` ("HH:MM"), `digest_last_sent` (datumstring)
+- **Gezinsbreed**: `location`, `digest_optout` (array van namen), `digest_time` ("HH:MM"), `digest_last_sent` (datumstring), `grocery_archive` (`[{id, naam, at}]`, max 500; bijgehouden door `/api/data` bij wissen en ongedaan maken), `grocery_aisles` (`{product: afdeling-id}`, zelf gekozen afdelingen)
 - **Per persoon** (`<Name>` = Siem/Mare/Merel/Rick):
   - `notify_pref_<Name>`: `'all'` | `'mine'` | `'none'` voor meldingen bij nieuwe afspraken. Geen rij = `'all'`.
   - `agenda_enabled_<Name>`: `true` als de persoon de werkagenda-lijst gebruikt. Standaard uit.
@@ -213,7 +218,7 @@ select start_time, status, return_message from cron.job_run_details order by sta
 - **Overlapwaarschuwing**: items met een tijd die binnen 60 minuten van elkaar vallen, krijgen een ⚠. Bij het opslaan vraagt de app om bevestiging; bij wekelijkse items kijkt hij 8 weken vooruit. Avondeten en feestdagen tellen niet mee. Er is géén "wie brengt wie"-melding, want de kinderen (13 en 15) fietsen zelf.
 - **Offline**:
   - De service worker gebruikt network-first voor pagina's en cache-first voor `/assets`. Hij wordt alleen in productie geregistreerd.
-  - De data staat in `localStorage` (`wp-cache-entries/groceries/favorites`) en wordt bij offline getoond met een balk.
+  - De data staat in `localStorage` (`wp-cache-entries/groceries`) en wordt bij offline getoond met een balk.
   - Schrijven geeft offline een nette foutmelding.
 - **Ongedaan maken na verwijderen**: zet de rij terug met het originele `id` en `created_at`, en `silent: true`, zodat er geen "Nieuw op het bord"-push uitgaat.
 
@@ -267,7 +272,7 @@ select start_time, status, return_message from cron.job_run_details order by sta
 ## Conventies
 
 - Geen framework, geen build-time templating: alles vanilla JS met de `$('id')` helper
-- State object `state` bevat `entries`, `groceries`, `favorites`, `currentUser`, `addType`, `weekOffset`, `filterWho`, `flashId`, etc.
+- State object `state` bevat `entries`, `groceries`, `currentUser`, `addType`, `weekOffset`, `filterWho`, `flashId`, etc.
 - Weergaven wisselen via `showView(view)`; kleuren per persoon via `personClass(name)` / `entryColor(entry)`
 - DB-schrijfacties via de wrapper `dbWrite(action, table, {id, data, ids, silent})`, die een POST doet naar `/api/data`. Acties: `insert`, `update`, `upsert` (alleen settings), `delete`, `update_many`, `delete_many`
 - Lezen rechtstreeks via de Supabase client (vereist de gezinssessie), plus realtime subscriptions voor live updates

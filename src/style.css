@@ -228,8 +228,10 @@ svg { flex: none; }
 .inline-add-form input, .grocery-quick-form input { flex: 1; border: 1px solid var(--border); background: var(--surface); border-radius: 12px; padding: 9px 12px; font-size: 0.92rem; }
 .grocery-quick-form { margin-bottom: 0; }
 /* Add field of the shopping list: stays at the bottom of the screen while the list scrolls */
-.grocery-bar { position: sticky; bottom: 0; z-index: 5; background: var(--surface); margin: 8px 0 -14px; padding: 10px 0 14px; }
+.grocery-bar { flex-wrap: wrap; position: sticky; bottom: 0; z-index: 5; background: var(--surface); margin: 8px 0 -14px; padding: 10px 0 14px; }
 .grocery-bar input { min-width: 0; }
+.grocery-add { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: none; border-radius: 12px; background: var(--fab); color: var(--fab-ink); cursor: pointer; }
+.grocery-add svg { width: 22px; height: 22px; }
 
 /* ── week table (desktop) ── */
 .week-table-wrap { overflow-x: auto; border-radius: var(--radius); margin-top: 10px; border: 1px solid var(--border); }
@@ -316,6 +318,23 @@ table.week-table { border-collapse: collapse; width: 100%; min-width: 620px; tab
 .task-title, .check-title { font-weight: 500; font-size: 0.98rem; }
 .check-title.is-done { text-decoration: line-through; color: var(--ink-faint); }
 /* Whole grocery row is the tap target */
+.grocery-item { display: flex; align-items: stretch; border-radius: var(--radius-sm); background: var(--surface-2); overflow: hidden; }
+.grocery-item .grocery-row { flex: 1; min-width: 0; border-radius: 0; }
+.grocery-item .check-title { overflow-wrap: anywhere; }
+.grocery-amount { flex: none; min-width: 54px; padding: 0 12px; border: 0; background: none; font: inherit; font-size: 0.92rem; font-weight: 500; color: var(--ink); cursor: pointer; }
+.grocery-amount.is-one { font-weight: 400; color: var(--ink-faint); }
+.aisle-head { margin: 16px 0 6px; font-size: 0.92rem; font-weight: 600; color: var(--ink-soft); }
+.aisle-head:first-child { margin-top: 0; }
+.stepper { display: flex; align-items: center; gap: 14px; margin: 8px 0 18px; }
+.stepper button { width: 48px; height: 44px; border: none; border-radius: 12px; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 1.3rem; cursor: pointer; }
+.stepper button[disabled] { opacity: 0.4; cursor: default; }
+.stepper output { min-width: 34px; text-align: center; font-size: 1.2rem; font-weight: 600; }
+.aisle-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.aisle-chips button, .grocery-suggest button { border: none; border-radius: 999px; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 0.9rem; padding: 8px 14px; cursor: pointer; white-space: nowrap; }
+.aisle-chips button.is-on { background: var(--ink); color: var(--bg); }
+.grocery-suggest { flex: 0 0 100%; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.grocery-suggest::-webkit-scrollbar { display: none; }
+.grocery-suggest button { flex: none; }
 .grocery-row { width: 100%; align-items: center; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; padding: 14px 12px; -webkit-tap-highlight-color: transparent; transition: background-color .15s; }
 .grocery-row:active { background: var(--surface-3); }
 .grocery-row .grocery-check { pointer-events: none; transition: background-color .15s, border-color .15s; }
@@ -324,10 +343,11 @@ table.week-table { border-collapse: collapse; width: 100%; min-width: 620px; tab
 .task-note { font-size: 0.84rem; color: var(--ink-soft); margin-top: 3px; }
 .task-source { font-size: 0.74rem; color: var(--ink-soft); background: var(--surface); border-radius: 999px; padding: 1px 8px; display: inline-block; margin-top: 5px; }
 .empty-note { color: var(--ink-soft); font-size: 0.9rem; padding: 6px 2px 2px; }
-.fav-row-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
-.fav-row-head .panel-sub { margin: 0; }
-.fav-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
-.fav-chip { border: none; background: var(--eten-bg); color: var(--eten-ink); border-radius: 999px; padding: 6px 13px; font-size: 0.86rem; cursor: pointer; }
+#view-groceries .panel-head-row { margin-bottom: 14px; }
+.archive-when { margin: 16px 0 6px; font-size: 0.88rem; font-weight: 500; color: var(--ink-soft); }
+.archive-row { width: 100%; align-items: center; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.archive-row[disabled] { cursor: default; color: var(--ink-faint); }
+.archive-state { flex: none; font-size: 0.84rem; color: var(--ink-soft); }
 .archive-section { margin-top: 20px; border-top: 1px solid var(--border); padding-top: 12px; }
 .archive-toggle { cursor: pointer; font-size: 0.92rem; font-weight: 500; color: var(--ink-soft); padding: 8px 0; list-style: none; display: flex; align-items: center; gap: 6px; }
 .archive-toggle::-webkit-details-marker { display: none; }
@@ -458,9 +478,10 @@ details[open] > .archive-toggle::before { transform: rotate(90deg); }
   .fab { display: grid; place-items: center; position: fixed; right: max(18px, calc(env(safe-area-inset-right) + 12px)); bottom: calc(76px + max(10px, env(safe-area-inset-bottom))); z-index: 45; width: 56px; height: 56px; border-radius: 20px; border: none; background: var(--fab); color: var(--fab-ink); box-shadow: var(--shadow); cursor: pointer; }
   .fab svg { width: 26px; height: 26px; transition: transform .15s; }
   .fab.is-open svg { transform: rotate(45deg); }
-  /* Sits on top of the tab bar, in line with the + button; the right padding keeps clear of it */
-  .grocery-bar { position: fixed; left: 0; right: 0; bottom: calc(56px + max(10px, env(safe-area-inset-bottom))); z-index: 30; margin: 0; background: var(--bg); padding: 20px calc(max(18px, calc(env(safe-area-inset-right) + 12px)) + 68px) 26px max(14px, env(safe-area-inset-left)); }
-  #view-groceries { padding-bottom: 80px; }
+  /* Sits on top of the tab bar; the floating + button is hidden on this view */
+  body[data-view="groceries"] .fab { display: none; }
+  .grocery-bar { position: fixed; left: 0; right: 0; bottom: calc(56px + max(10px, env(safe-area-inset-bottom))); z-index: 30; margin: 0; background: var(--bg); padding: 10px max(14px, env(safe-area-inset-right)) 18px max(14px, env(safe-area-inset-left)); }
+  #view-groceries { padding-bottom: 60px; }
   .week-actions { display: none; }
   .status-legend { display: none; }
   /* 16px+ text in fields stops iOS Safari from zooming in when you tap them */
@@ -468,6 +489,8 @@ details[open] > .archive-toggle::before { transform: rotate(90deg); }
   .swipe-hint { display: block; }
   .push-prompt { bottom: calc(66px + max(10px, env(safe-area-inset-bottom))); }
   .toast, .snackbar { bottom: calc(146px + max(10px, env(safe-area-inset-bottom))); }
+  /* keep clear of the suggestions above the add field */
+  body[data-view="groceries"] .toast, body[data-view="groceries"] .snackbar { bottom: calc(176px + max(10px, env(safe-area-inset-bottom))); }
 }
 @media (min-width: 761px) {
   .fab, .fab-menu { display: none !important; }

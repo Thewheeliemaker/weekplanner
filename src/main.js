@@ -1,6 +1,7 @@
 import './style.css'
 import { supabase } from './supabase.js'
 import { dutchHolidays } from './holidays.js'
+import { AISLES, AISLE_IDS, MAX_AMOUNT, recogniseAisle, parseItem, formatItem, itemKey, splitInput, suggest } from './groceries.js'
 
 const FAMILY = ['Siem', 'Mare', 'Merel', 'Rick']
 const COLUMNS = FAMILY.concat(['Algemeen'])
@@ -8,7 +9,7 @@ const DAY_ORDER = ['maandag', 'dinsdag', 'woensdag', 'donderdag', 'vrijdag', 'za
 const DAY_LABELS = { maandag: 'Maandag', dinsdag: 'Dinsdag', woensdag: 'Woensdag', donderdag: 'Donderdag', vrijdag: 'Vrijdag', zaterdag: 'Zaterdag', zondag: 'Zondag' }
 const DAY_ABBR = { maandag: 'Ma', dinsdag: 'Di', woensdag: 'Wo', donderdag: 'Do', vrijdag: 'Vr', zaterdag: 'Za', zondag: 'Zo' }
 
-const state = { entries: [], groceries: [], favorites: [], addType: 'eenmalig', weekOffset: 0, filterWho: null, currentUser: null, addForDate: null, editId: null, detailId: null, weather: null }
+const state = { entries: [], groceries: [], addType: 'eenmalig', weekOffset: 0, filterWho: null, currentUser: null, addForDate: null, editId: null, detailId: null, weather: null }
 
 // ── preferences ──
 function loadPrefs() {
@@ -60,7 +61,7 @@ function setOffline(on, cachedAt) {
   el.hidden = false
 }
 window.addEventListener('offline', () => setOffline(true))
-window.addEventListener('online', () => { if (state.currentUser) { loadEntries(); loadGroceries(); loadFavorites() } })
+window.addEventListener('online', () => { if (state.currentUser) { loadEntries(); loadGroceries() } })
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}) })
 }
@@ -308,12 +309,18 @@ async function loadGroceries() {
   state.groceries = rows.map(r => ({ id: r.id, naam: r.naam, afgevinkt: r.afgevinkt, createdAt: r.created_at }))
   renderGroceries()
 }
-async function loadFavorites() {
-  const { data, error } = await supabase.from('favorieten').select('*').order('naam', { ascending: true }).limit(100)
-  let rows = data
-  if (error) { const c = cacheLoad('favorites'); if (!c) return; rows = c.rows } else cacheSave('favorites', rows)
-  state.favorites = rows.map(r => ({ id: r.id, naam: r.naam, createdAt: r.created_at }))
-  renderFavChips(); renderFavManageList()
+
+// Archive (for suggestions) and the aisles the family chose themselves
+const groceryMeta = { archive: [], aisles: {} }
+async function loadGroceryMeta() {
+  const { data, error } = await supabase.from('settings').select('id, value').in('id', ['grocery_archive', 'grocery_aisles'])
+  const rows = error ? cacheLoad('grocery-meta')?.rows : data
+  if (!rows) return
+  if (!error) cacheSave('grocery-meta', rows)
+  const get = id => rows.find(r => r.id === id)?.value
+  groceryMeta.archive = Array.isArray(get('grocery_archive')) ? get('grocery_archive') : []
+  groceryMeta.aisles = get('grocery_aisles') || {}
+  renderGroceries()
 }
 
 // ── realtime subscriptions ──
@@ -358,7 +365,6 @@ function subscribeRealtime() {
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'entries' }, () => loadEntries())
     .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'entries' }, () => loadEntries())
     .on('postgres_changes', { event: '*', schema: 'public', table: 'boodschappen' }, () => loadGroceries())
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'favorieten' }, () => loadFavorites())
     .subscribe()
 }
 
@@ -957,11 +963,13 @@ function defaultView() { return mobileQuery.matches ? 'today' : 'week' }
 let currentView = null
 function showView(view) {
   currentView = view
+  document.body.dataset.view = view
   document.querySelectorAll('.tab').forEach(b => { const on = b.dataset.view === view; b.classList.toggle('is-active', on); b.setAttribute('aria-selected', on ? 'true' : 'false') })
   $('avatarBtn').classList.toggle('is-active', view === 'profile')
   VIEWS.forEach(v => { $('view-' + v).hidden = v !== view })
   closeFabMenu(); closeInlineDetail()
   if (view === 'board') markNewAsSeen()
+  if (view === 'groceries' && state.currentUser) loadGroceryMeta()
   if (view === 'profile') { syncPushToggle(); loadNotifyPref() }
   if (view === 'profile') { $('profileUser').textContent = state.currentUser || '—'; $('profileAvatar').textContent = state.currentUser ? state.currentUser.charAt(0).toUpperCase() : '—'; $('profileAvatar').className = 'profile-avatar' + (state.currentUser ? ' ' + personClass(state.currentUser) : '') }
   if (view === 'today') { renderToday(); loadTodayWeather() }
@@ -1003,19 +1011,20 @@ function resetItemPanel() {
   focusSoon('quick-text')
 }
 
-const itemPanel = $('itemPanel'), groceryPanel = $('groceryPanel'), dinnerPanel = $('dinnerPanel'), photoPanel = $('photoPanel')
+const itemPanel = $('itemPanel'), groceryPanel = $('groceryPanel'), dinnerPanel = $('dinnerPanel'), photoPanel = $('photoPanel'), archivePanel = $('groceryArchivePanel'), groceryItemPanel = $('groceryItemPanel')
+const FORM_SHEETS = [itemPanel, groceryPanel, dinnerPanel, archivePanel, groceryItemPanel]
 const addDropdownMenu = $('addDropdownMenu')
-function hideAllPanels() { itemPanel.hidden = true; groceryPanel.hidden = true; dinnerPanel.hidden = true; closeInlineDetail() }
+function hideAllPanels() { closeFormSheets(); closeInlineDetail() }
 // Form sheets: show a backdrop and lock page scroll while one is open
 const formBackdrop = $('formBackdrop')
-function closeFormSheets() { itemPanel.hidden = true; groceryPanel.hidden = true; dinnerPanel.hidden = true }
+function closeFormSheets() { FORM_SHEETS.forEach(el => { el.hidden = true }) }
 function syncFormSheets() {
-  const open = !itemPanel.hidden || !groceryPanel.hidden || !dinnerPanel.hidden
+  const open = FORM_SHEETS.some(el => !el.hidden)
   if (formBackdrop.hidden === open) formBackdrop.hidden = !open // only write on change (avoids observer loops)
   document.body.classList.toggle('sheet-open', open)
 }
 const sheetObserver = new MutationObserver(syncFormSheets)
-;[itemPanel, groceryPanel, dinnerPanel].forEach(el => sheetObserver.observe(el, { attributes: true, attributeFilter: ['hidden'] }))
+FORM_SHEETS.forEach(el => sheetObserver.observe(el, { attributes: true, attributeFilter: ['hidden'] }))
 formBackdrop.addEventListener('click', closeFormSheets)
 document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !formBackdrop.hidden) closeFormSheets() })
 $('btnAddToggle').addEventListener('click', (ev) => { ev.stopPropagation(); addDropdownMenu.hidden = !addDropdownMenu.hidden })
@@ -1342,18 +1351,84 @@ $('itemForm').addEventListener('submit', async (ev) => {
 
 // ── groceries ──
 function groceryToRow(g) { return { id: g.id, naam: g.naam, afgevinkt: !!g.afgevinkt, created_at: g.createdAt } }
-async function addGroceryItem(naam) {
-  const { error } = await dbWrite('insert', 'boodschappen', { data: { naam, afgevinkt: false } })
-  if (error) { toast('Toevoegen mislukt.'); return }
-  toast('Toegevoegd aan boodschappenlijst.'); loadGroceries()
+function openGrocery(key) { return state.groceries.find(g => !g.afgevinkt && itemKey(g.naam) === key) }
+
+// items: [{ name, amount }]. Products that are already on the list are not added twice; if an amount
+// was typed for one of them, the amount on the list is updated instead.
+async function addGroceries(items) {
+  const fresh = new Map(), already = []
+  for (const it of items) {
+    const item = { name: capitalize(it.name.slice(0, 60)), amount: it.amount }, key = itemKey(item.name)
+    if (!key) continue
+    const there = openGrocery(key)
+    if (there) already.push({ there, item }); else fresh.set(key, item)
+  }
+  let failed = false
+  if (fresh.size) {
+    const { error } = await dbWrite('insert', 'boodschappen', { data: [...fresh.values()].map(x => ({ naam: formatItem(x), afgevinkt: false })) })
+    if (error) failed = true
+  }
+  if (failed) { toast('Toevoegen mislukt.'); return false }
+  const messages = []
+  if (fresh.size) messages.push(fresh.size === 1 ? formatItem([...fresh.values()][0]) + ' toegevoegd.' : fresh.size + ' boodschappen toegevoegd.')
+  const same = []
+  for (const { there, item } of already) {
+    const old = parseItem(there.naam)
+    if (item.amount === 1 || item.amount === old.amount) { same.push(old.name); continue }
+    const naam = formatItem({ name: old.name, amount: item.amount })
+    const { error } = await dbWrite('update', 'boodschappen', { id: there.id, data: { naam } })
+    messages.push(error ? old.name + ' aanpassen mislukt.' : old.name + ' stond er al, nu ' + item.amount + '×.')
+  }
+  if (same.length) messages.push(same.join(', ') + (same.length === 1 ? ' staat' : ' staan') + ' al op de lijst.')
+  if (messages.length) toast(messages.join(' '))
+  await loadGroceries()
+  return true
 }
+// Clear the field right away so you can keep typing; put the text back if saving failed
+async function submitGroceryInput(input, text = input.value) {
+  const items = splitInput(text).map(parseItem)
+  if (items.length === 0) return false
+  input.value = ''; renderSuggestions()
+  const ok = await addGroceries(items)
+  if (!ok && !input.value) { input.value = text; renderSuggestions() }
+  return ok
+}
+// A pasted list (one product per line) becomes comma separated, otherwise the lines would stick together
+;['g-input', 'gq-input'].forEach(id => $(id).addEventListener('paste', ev => {
+  const text = ev.clipboardData?.getData('text') || ''
+  if (!/\n/.test(text.trim())) return
+  ev.preventDefault()
+  const el = ev.target
+  el.setRangeText(text.trim().split(/\s*\n\s*/).filter(Boolean).join(', '), el.selectionStart, el.selectionEnd, 'end')
+  el.dispatchEvent(new Event('input'))
+}))
+
+// Suggestions above the field, for the product being typed (the part after the last comma)
+function renderSuggestions() {
+  const input = $('g-input'), box = $('grocerySuggest')
+  const last = input.value.split(/[,;]/).pop()
+  const { name, amount } = parseItem(last)
+  const onList = state.groceries.filter(g => !g.afgevinkt).map(g => itemKey(g.naam))
+  const names = suggest(name, groceryMeta.archive.map(x => x.naam), onList)
+  box.hidden = names.length === 0
+  box.innerHTML = names.map(n => `<button type="button" data-name="${esc(n)}">${esc(n)}</button>`).join('')
+  box.scrollLeft = 0
+  box.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+    const before = input.value.slice(0, input.value.length - last.length)
+    submitGroceryInput(input, before + formatItem({ name: b.dataset.name, amount }))
+  }))
+}
+$('g-input').addEventListener('input', renderSuggestions)
+// Tapping a suggestion or + must not take the focus (and the keyboard) away from the field
+$('groceryForm').addEventListener('mousedown', ev => { if (ev.target.closest('button')) ev.preventDefault() })
 
 $('btnNewGrocery').addEventListener('click', () => { const was = groceryPanel.hidden; hideAllPanels(); groceryPanel.hidden = !was; if (!groceryPanel.hidden) focusSoon('gq-input') })
 $('gq-cancel').addEventListener('click', () => groceryPanel.hidden = true)
-$('groceryQuickForm').addEventListener('submit', ev => { ev.preventDefault(); const v = $('gq-input').value.trim(); if (!v) return; addGroceryItem(v).then(() => { $('gq-input').value = ''; groceryPanel.hidden = true }) })
-$('groceryForm').addEventListener('submit', ev => { ev.preventDefault(); const v = $('g-input').value.trim(); if (!v) return; addGroceryItem(v).then(() => { $('g-input').value = '' }) })
-$('clearGroceries').addEventListener('click', () => { if (state.groceries.length === 0) { toast('Lijst is al leeg.'); return }; deleteManyWithUndo('boodschappen', state.groceries.map(groceryToRow), 'boodschappenlijst gewist').then(loadGroceries) })
-$('clearCheckedGroceries').addEventListener('click', () => { const checked = state.groceries.filter(g => g.afgevinkt); if (checked.length === 0) { toast('Nog niets afgevinkt.'); return }; deleteManyWithUndo('boodschappen', checked.map(groceryToRow), 'afgevinkte items gewist').then(loadGroceries) })
+$('groceryQuickForm').addEventListener('submit', ev => { ev.preventDefault(); submitGroceryInput($('gq-input')).then(ok => { if (ok) groceryPanel.hidden = true }) })
+$('groceryForm').addEventListener('submit', ev => { ev.preventDefault(); submitGroceryInput($('g-input')) })
+const afterClear = () => { loadGroceries(); loadGroceryMeta() }
+$('clearGroceries').addEventListener('click', () => { if (state.groceries.length === 0) { toast('Lijst is al leeg.'); return }; deleteManyWithUndo('boodschappen', state.groceries.map(groceryToRow), 'boodschappenlijst gewist').then(afterClear) })
+$('clearCheckedGroceries').addEventListener('click', () => { const checked = state.groceries.filter(g => g.afgevinkt); if (checked.length === 0) { toast('Nog niets afgevinkt.'); return }; deleteManyWithUndo('boodschappen', checked.map(groceryToRow), 'afgevinkte items gewist').then(afterClear) })
 
 // ── dinner quick add ──
 $('btnNewDinner').addEventListener('click', () => { const was = dinnerPanel.hidden; hideAllPanels(); dinnerPanel.hidden = !was; if (!dinnerPanel.hidden) { if (!$('d-date').value) $('d-date').value = todayInfo().iso; focusSoon('d-title') } })
@@ -1511,25 +1586,77 @@ async function addScannedShifts(entries, who) {
   loadEntries()
 }
 
-function renderGroceries() {
-  const ul = $('groceryList'), empty = $('groceryEmpty')
-  if (state.groceries.length === 0) { ul.innerHTML = ''; empty.hidden = false; return }
-  empty.hidden = true
-  const GROENTE = /tomaat|tomaten|komkommer|sla|paprika|ui|uien|wortel|wortels|broccoli|spinazie|courgette|champignon|champignons|bloemkool|prei|bonen|doperwt|mais|radijs|aubergine|avocado|groente|groenten|salade|rucola|andijvie|boerenkool|spruitjes|aardappel|aardappelen|aardappels|pieper|piepers|krieltjes|fruit|appel|appels|peer|peren|banaan|bananen|druiven|aardbei|aardbeien|citroen|sinaasappel|mango|kiwi|bessen|frambozen|blauwe bessen|mandarijn|mandarijnen|ananas|meloen|pruim|pruimen/i
-  const VLEES = /kip|kipfilet|kippenfilet|gehakt|biefstuk|spek|worst|worstjes|rookworst|hamburger|bal|ballen|gehaktbal|karbonades|schnitzel|slavink|slavinken|draadjesvlees|rundvlees|varkensvlees|lamsvlees|shoarma|gyros|bacon|ham|filet|riblappen|stoofvlees|vis|zalm|garnalen|kabeljauw|tonijn|pangasius|tilapia|kibbeling/i
-  function groceryCategory(naam) { if (GROENTE.test(naam)) return 0; if (VLEES.test(naam)) return 1; return 2 }
-  const sorted = state.groceries.slice().sort((a, b) => {
-    if (!!a.afgevinkt !== !!b.afgevinkt) return a.afgevinkt ? 1 : -1
-    const ca = groceryCategory(a.naam), cb = groceryCategory(b.naam)
-    if (ca !== cb) return ca - cb
-    return (a.createdAt || '').localeCompare(b.createdAt || '')
-  })
-  ul.innerHTML = sorted.map(g =>
-    `<li><button type="button" class="check-row grocery-row" data-id="${esc(g.id)}" aria-label="${esc(g.naam)} afvinken"><span class="grocery-check${g.afgevinkt ? ' is-checked' : ''}" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"></path></svg></span><span class="check-body"><span class="check-title${g.afgevinkt ? ' is-done' : ''}">${esc(g.naam)}</span></span></button></li>`
-  ).join('')
-  ul.querySelectorAll('.grocery-row').forEach(btn => btn.addEventListener('click', () => tickGrocery(btn)))
-  $('clearCheckedGroceries').hidden = !state.groceries.some(g => g.afgevinkt)
+// Ticked items go to their own group at the bottom; the rest is grouped per aisle, in shop order
+function groceryAisle(naam) {
+  const own = groceryMeta.aisles[itemKey(naam)]
+  return AISLE_IDS.includes(own) ? own : recogniseAisle(parseItem(naam).name)
 }
+function groceryRowHtml(g) {
+  const { name, amount } = parseItem(g.naam)
+  return `<li class="grocery-item"><button type="button" class="check-row grocery-row" data-id="${esc(g.id)}" aria-label="${esc(g.naam)} afvinken"><span class="grocery-check${g.afgevinkt ? ' is-checked' : ''}" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5L20 6"></path></svg></span><span class="check-body"><span class="check-title${g.afgevinkt ? ' is-done' : ''}">${esc(name)}</span></span></button><button type="button" class="grocery-amount${amount === 1 ? ' is-one' : ''}" data-id="${esc(g.id)}" aria-label="Aantal en afdeling van ${esc(name)}, nu ${amount}">${amount}×</button></li>`
+}
+function renderGroceries() {
+  const box = $('groceryList'), empty = $('groceryEmpty')
+  $('clearCheckedGroceries').hidden = !state.groceries.some(g => g.afgevinkt)
+  if (state.groceries.length === 0) { box.innerHTML = ''; empty.hidden = false; return }
+  empty.hidden = true
+  const sorted = state.groceries.slice().sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || '') || a.naam.localeCompare(b.naam))
+  const groups = AISLES.map(a => ({ label: a.label, items: sorted.filter(g => !g.afgevinkt && groceryAisle(g.naam) === a.id) }))
+  groups.push({ label: 'Afgevinkt', items: sorted.filter(g => g.afgevinkt) })
+  box.innerHTML = groups.filter(x => x.items.length).map(x => `<h3 class="aisle-head">${esc(x.label)}</h3><ul class="check-list">${x.items.map(groceryRowHtml).join('')}</ul>`).join('')
+  box.querySelectorAll('.grocery-row').forEach(btn => btn.addEventListener('click', () => tickGrocery(btn)))
+  box.querySelectorAll('.grocery-amount').forEach(btn => btn.addEventListener('click', () => openGroceryItem(btn.dataset.id)))
+}
+
+// ── amount + aisle of one item ──
+let openItem = null // { id, name, amount, saved }
+let amountTimer = null
+function openGroceryItem(id) {
+  const g = state.groceries.find(x => x.id === id); if (!g) return
+  hideAllPanels()
+  const { name, amount } = parseItem(g.naam)
+  openItem = { id, name, amount, saved: amount }
+  $('gi-title').textContent = name
+  renderGroceryItem()
+  groceryItemPanel.hidden = false
+}
+function renderGroceryItem() {
+  $('gi-amount').textContent = openItem.amount
+  $('gi-minus').disabled = openItem.amount <= 1
+  $('gi-plus').disabled = openItem.amount >= MAX_AMOUNT
+  const current = groceryAisle(openItem.name)
+  $('gi-aisles').innerHTML = AISLES.map(a => `<button type="button" data-aisle="${a.id}" class="${a.id === current ? 'is-on' : ''}" aria-pressed="${a.id === current}">${esc(a.label)}</button>`).join('')
+}
+function stepAmount(d) {
+  const item = openItem
+  item.amount = Math.min(MAX_AMOUNT, Math.max(1, item.amount + d))
+  const naam = formatItem(item)
+  state.groceries = state.groceries.map(g => g.id === item.id ? { ...g, naam } : g)
+  renderGroceryItem(); renderGroceries()
+  // Save once after a few quick taps
+  clearTimeout(amountTimer)
+  amountTimer = setTimeout(async () => {
+    if (item.amount === item.saved) return
+    const { error } = await dbWrite('update', 'boodschappen', { id: item.id, data: { naam } })
+    if (error) { toast('Opslaan mislukt.'); loadGroceries() } else item.saved = item.amount
+  }, 500)
+}
+$('gi-minus').addEventListener('click', () => stepAmount(-1))
+$('gi-plus').addEventListener('click', () => stepAmount(1))
+$('gi-close').addEventListener('click', () => { groceryItemPanel.hidden = true })
+// A chosen aisle is remembered for this product, for the whole family
+$('gi-aisles').addEventListener('click', async ev => {
+  const b = ev.target.closest('[data-aisle]'); if (!b) return
+  const key = itemKey(openItem.name), aisle = b.dataset.aisle
+  const change = map => { const m = { ...map }; if (aisle === recogniseAisle(openItem.name)) delete m[key]; else m[key] = aisle; return m }
+  const before = groceryMeta.aisles
+  groceryMeta.aisles = change(before)
+  renderGroceryItem(); renderGroceries()
+  // Start from the stored version, so choices made on another phone are kept
+  const { data, error } = await supabase.from('settings').select('value').eq('id', 'grocery_aisles').maybeSingle()
+  const result = error ? { error } : await dbWrite('upsert', 'settings', { data: { id: 'grocery_aisles', value: change(data?.value || {}) } })
+  if (result.error) { groceryMeta.aisles = before; renderGroceries(); if (openItem) renderGroceryItem(); toast('Opslaan mislukt.') }
+})
 
 // Tap anywhere on a row to tick it off (or tap a ticked one to untick). Ticked items stay on the
 // list, struck through at the bottom, until "Wis afgevinkte". Quick successive ticks collect into one
@@ -1565,40 +1692,35 @@ async function tickGrocery(btn) {
   }, 'groceries')
 }
 
-// ── favorites ──
-function renderFavChips() {
-  const wrap = $('favChips'); if (!wrap) return
-  if (state.favorites.length === 0) { wrap.innerHTML = '<p class="empty-note" style="padding:0;">Nog geen favorieten — voeg ze toe via "Beheer favorieten".</p>'; return }
-  wrap.innerHTML = state.favorites.map(f => `<button type="button" class="fav-chip" data-naam="${esc(f.naam)}">+ ${esc(f.naam)}</button>`).join('')
-  wrap.querySelectorAll('.fav-chip').forEach(btn => btn.addEventListener('click', () => {
-    const naam = btn.dataset.naam
-    if (state.groceries.some(g => !g.afgevinkt && g.naam.toLowerCase() === naam.toLowerCase())) { toast(naam + ' staat al op de lijst.'); return }
-    addGroceryItem(naam)
+// ── archive of cleared groceries (filled by /api/data, see api/_lib/groceryArchive.js) ──
+function renderArchive(items) {
+  const box = $('groceryArchiveList')
+  if (items.length === 0) { box.innerHTML = '<p class="empty-note">Nog niets gewist. Vanaf nu komt alles wat je wist hier te staan.</p>'; return }
+  // One group per clear action, most recent first
+  const groups = new Map()
+  items.slice().sort((a, b) => b.at.localeCompare(a.at)).forEach(x => { if (!groups.has(x.at)) groups.set(x.at, []); groups.get(x.at).push(x) })
+  box.innerHTML = [...groups].map(([at, list]) => {
+    const when = new Date(at).toLocaleString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+    return `<p class="archive-when">${esc(capitalize(when))}</p><ul class="check-list">` + list.map(x => {
+      const there = !!openGrocery(itemKey(x.naam))
+      return `<li><button type="button" class="check-row archive-row" data-naam="${esc(x.naam)}"${there ? ' disabled' : ''}><span class="check-body">${esc(x.naam)}</span><span class="archive-state">${there ? 'Op de lijst' : '+ Terug'}</span></button></li>`
+    }).join('') + '</ul>'
+  }).join('')
+  box.querySelectorAll('.archive-row').forEach(btn => btn.addEventListener('click', async () => {
+    const same = [...box.querySelectorAll('.archive-row')].filter(b => itemKey(b.dataset.naam) === itemKey(btn.dataset.naam))
+    same.forEach(b => { b.disabled = true })
+    const ok = await addGroceries([parseItem(btn.dataset.naam)])
+    same.forEach(b => { b.disabled = ok; if (ok) b.querySelector('.archive-state').textContent = 'Op de lijst' })
   }))
 }
-function renderFavManageList() {
-  const ul = $('favManageList'), empty = $('favManageEmpty'); if (!ul) return
-  if (state.favorites.length === 0) { ul.innerHTML = ''; empty.hidden = false; return }
-  empty.hidden = true
-  ul.innerHTML = state.favorites.map(f =>
-    `<li class="check-row"><div class="check-body"><span class="check-title">${esc(f.naam)}</span></div><button class="icon-btn fav-del" data-id="${esc(f.id)}" aria-label="Verwijderen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m-8 0 1 12a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1l1-12"></path></svg></button></li>`
-  ).join('')
-  ul.querySelectorAll('.fav-del').forEach(btn => btn.addEventListener('click', async () => {
-    const fav = state.favorites.find(f => f.id === btn.dataset.id)
-    if (fav) { await deleteOneWithUndo('favorieten', fav.id, { naam: fav.naam, created_at: fav.createdAt }, 'favoriet'); loadFavorites() }
-  }))
-}
-
-$('btnManageFav').addEventListener('click', () => { const p = $('favPanel'); p.hidden = !p.hidden; if (!p.hidden) focusSoon('fav-input') })
-$('favPanelClose').addEventListener('click', () => $('favPanel').hidden = true)
-$('favAddForm').addEventListener('submit', async (ev) => {
-  ev.preventDefault()
-  const v = $('fav-input').value.trim(); if (!v) return
-  if (state.favorites.some(f => f.naam.toLowerCase() === v.toLowerCase())) { toast(v + ' staat al bij de favorieten.'); return }
-  const { error } = await dbWrite('insert', 'favorieten', { data: { naam: v } })
-  if (error) { toast('Toevoegen mislukt.'); return }
-  $('fav-input').value = ''; toast('Favoriet toegevoegd.'); focusSoon('fav-input'); loadFavorites()
+$('btnGroceryArchive').addEventListener('click', async () => {
+  hideAllPanels(); archivePanel.hidden = false
+  $('groceryArchiveList').innerHTML = '<p class="empty-note">Laden…</p>'
+  const { data, error } = await supabase.from('settings').select('value').eq('id', 'grocery_archive').maybeSingle()
+  if (error) { $('groceryArchiveList').innerHTML = '<p class="empty-note">Kon het archief niet laden.</p>'; return }
+  renderArchive(Array.isArray(data?.value) ? data.value : [])
 })
+$('grocery-archive-close').addEventListener('click', () => { archivePanel.hidden = true })
 
 // ── theme change re-render ──
 if (window.matchMedia) {
@@ -1873,13 +1995,13 @@ $('btnCopyCalendar').addEventListener('click', () => {
 $('btnLogout').addEventListener('click', async () => {
   try { await supabase.auth.signOut() } catch {}
   localStorage.removeItem('wp-auth'); localStorage.removeItem('wp-user'); localStorage.removeItem('wp-cal-token')
-  ;['entries', 'groceries', 'favorites'].forEach(k => localStorage.removeItem('wp-cache-' + k))
+  ;['entries', 'groceries', 'grocery-meta', 'favorites'].forEach(k => localStorage.removeItem('wp-cache-' + k))
   window.location.reload()
 })
 
 // ── init ──
 async function init() {
-  await Promise.all([loadEntries(), loadGroceries(), loadFavorites(), loadLocation()])
+  await Promise.all([loadEntries(), loadGroceries(), loadGroceryMeta(), loadLocation()])
   subscribeRealtime()
   renderWeek()
   loadTodayWeather()

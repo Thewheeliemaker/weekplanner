@@ -88,24 +88,13 @@
 
         <section class="view" id="view-groceries" hidden>
           <div class="panel">
-            <div class="panel-head-row"><h2>Boodschappenlijst</h2><div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn btn-ghost btn-sm" id="clearCheckedGroceries">Wis afgevinkte</button><button class="btn btn-danger btn-sm" id="clearGroceries">Wis lijst</button></div></div>
-            <div class="fav-row-head"><p class="panel-sub">Snel toevoegen</p><button type="button" class="btn btn-ghost btn-sm" id="btnManageFav">Beheer favorieten</button></div>
-            <div class="fav-chips" id="favChips"></div>
-            <div class="add-panel" id="favPanel" hidden>
-              <h3>Favoriete boodschappen beheren</h3>
-              <form id="favAddForm" class="inline-add-form">
-                <input type="text" id="fav-input" placeholder="Bijv. Yoghurt" required maxlength="40" />
-                <button type="submit" class="btn btn-primary btn-sm">Toevoegen</button>
-              </form>
-              <ul id="favManageList" class="check-list" style="margin-top:10px;"></ul>
-              <p id="favManageEmpty" class="empty-note" hidden>Nog geen favorieten.</p>
-              <div class="form-actions" style="margin-top:10px;"><button type="button" class="btn btn-ghost btn-sm" id="favPanelClose">Sluiten</button></div>
-            </div>
-            <ul id="groceryList" class="check-list"></ul>
+            <div class="panel-head-row"><h2>Boodschappenlijst</h2><div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn btn-ghost btn-sm" id="btnGroceryArchive">Archief</button><button class="btn btn-ghost btn-sm" id="clearCheckedGroceries">Wis afgevinkte</button><button class="btn btn-danger btn-sm" id="clearGroceries">Wis lijst</button></div></div>
+            <div id="groceryList"></div>
             <p id="groceryEmpty" class="empty-note" hidden>Lijst is leeg.</p>
             <form id="groceryForm" class="inline-add-form grocery-bar">
-              <input type="text" id="g-input" placeholder="Bijv. Melk" required maxlength="60" />
-              <button type="submit" class="btn btn-primary btn-sm">Toevoegen</button>
+              <div class="grocery-suggest" id="grocerySuggest" aria-label="Suggesties" hidden></div>
+              <input type="text" id="g-input" placeholder="Bijv. melk, 2x brood" aria-label="Boodschap toevoegen" required maxlength="300" autocomplete="off" enterkeyhint="done" />
+              <button type="submit" class="grocery-add" aria-label="Toevoegen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></svg></button>
             </form>
           </div>
         </section>
@@ -314,11 +303,27 @@
       </form>
     </div>
 
+    <div class="add-panel form-sheet" id="groceryArchivePanel" role="dialog" aria-modal="true" aria-label="Archief boodschappen" hidden>
+      <div class="sheet-grip"></div>
+      <div class="panel-head-row"><h3>Gewiste boodschappen</h3><button type="button" class="icon-btn" id="grocery-archive-close" aria-label="Sluiten"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"></path></svg></button></div>
+      <p class="panel-sub">Tik op een boodschap om die weer op de lijst te zetten.</p>
+      <div id="groceryArchiveList"></div>
+    </div>
+
+    <div class="add-panel form-sheet" id="groceryItemPanel" role="dialog" aria-modal="true" aria-labelledby="gi-title" hidden>
+      <div class="sheet-grip"></div>
+      <div class="panel-head-row"><h3 id="gi-title"></h3><button type="button" class="icon-btn" id="gi-close" aria-label="Sluiten"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"></path></svg></button></div>
+      <p class="panel-sub">Aantal</p>
+      <div class="stepper"><button type="button" id="gi-minus" aria-label="Eén minder">−</button><output id="gi-amount" aria-live="polite">1</output><button type="button" id="gi-plus" aria-label="Eén meer">+</button></div>
+      <p class="panel-sub">Afdeling</p>
+      <div class="aisle-chips" id="gi-aisles"></div>
+    </div>
+
     <div class="add-panel form-sheet" id="groceryPanel" role="dialog" aria-modal="true" aria-label="Boodschap toevoegen" hidden>
       <div class="sheet-grip"></div>
       <div class="panel-head-row"><h3>Boodschap toevoegen</h3><button type="button" class="icon-btn" id="gq-cancel" aria-label="Sluiten"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"></path></svg></button></div>
       <form id="groceryQuickForm" class="grocery-quick-form">
-        <input type="text" id="gq-input" placeholder="Bijv. Melk" required maxlength="60" />
+        <input type="text" id="gq-input" placeholder="Bijv. melk, 2x brood" required maxlength="300" autocomplete="off" />
         <button type="submit" class="btn btn-primary">Toevoegen</button>
       </form>
     </div>
